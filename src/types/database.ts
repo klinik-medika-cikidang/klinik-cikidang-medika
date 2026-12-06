@@ -115,6 +115,17 @@ export type CashDrawerOpening = {
   updated_at: string;
 };
 
+// F-027: 'Mangkir' is the active defaulter state; 'Putus Berobat' is the final drop-out
+// outcome that F-006 FR-001.5 calls "Mangkir (Drop-out)".
+export type TbcStatus =
+  | 'Dalam Pengobatan'
+  | 'Mangkir'
+  | 'Sembuh'
+  | 'Pengobatan Lengkap'
+  | 'Gagal'
+  | 'Putus Berobat'
+  | 'Meninggal';
+
 export type TbcProgram = {
   id: string;
   pasien_id: string;
@@ -124,7 +135,7 @@ export type TbcProgram = {
   fase_pengobatan: 'Intensif' | 'Lanjutan' | 'Selesai' | 'Putus';
   bulan_ke: number;
   hasil_dahak_akhir?: string;
-  status_tbc: 'Dalam Pengobatan' | 'Sembuh' | 'Pengobatan Lengkap' | 'Mangkir';
+  status_tbc: TbcStatus;
   catatan?: string;
   pasien?: Patient;
   created_at: string;

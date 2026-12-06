@@ -15,14 +15,36 @@ import {
   Phone,
   Clock,
   Flask,
+  XCircle,
 } from '@phosphor-icons/react';
 import { Lungs } from 'healthicons-react';
 import { toast } from 'sonner';
-import type { TbcProgram } from '@/types/database';
+import type { TbcProgram, TbcStatus } from '@/types/database';
+import { TBC_STATUS_OPTIONS } from '@/constants/clinic';
+import { isMangkirTbc, tbcStatusLabel } from '@/lib/program-status';
 import { Modal } from '@/components/ui/Modal';
 import { TbTreatmentCardPrint } from '@/components/program-khusus/TbTreatmentCardPrint';
 import { createClient } from '@/lib/supabase/client';
 import { getErrorMessage } from '@/lib/utils';
+
+// Final outcomes get their own tone so Gagal or Meninggal never reads as a success.
+const STATUS_BADGE_CLASS: Record<TbcStatus, string> = {
+  'Dalam Pengobatan': 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  Mangkir: 'bg-rose-50 text-rose-800 border-rose-300',
+  Sembuh: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  'Pengobatan Lengkap': 'bg-teal-50 text-teal-800 border-teal-200',
+  Gagal: 'bg-amber-50 text-amber-900 border-amber-300',
+  'Putus Berobat': 'bg-orange-50 text-orange-900 border-orange-300',
+  Meninggal: 'bg-slate-100 text-slate-800 border-slate-300',
+};
+
+function StatusIcon({ status }: { status: TbcStatus }) {
+  if (status === 'Gagal' || status === 'Putus Berobat') {
+    return <XCircle className="w-3.5 h-3.5" weight="bold" aria-hidden="true" />;
+  }
+  if (status === 'Meninggal') return null;
+  return <CheckCircle className="w-3.5 h-3.5 text-emerald-600" weight="bold" aria-hidden="true" />;
+}
 
 interface TbcControlCardProps {
   program: TbcProgram;
@@ -43,14 +65,7 @@ export function TbcControlCard({ program, onRefresh }: TbcControlCardProps) {
   // Popover state for custom selects in modal
   const [activeDropdown, setActiveDropdown] = useState<'month' | 'status' | 'dahak' | null>(null);
 
-  // Check if defaulter (> 7 days passed expected month control date)
-  const startDate = new Date(program.tanggal_mulai);
-  const now = new Date();
-  const expectedMonthsPassed =
-    (now.getFullYear() - startDate.getFullYear()) * 12 + (now.getMonth() - startDate.getMonth());
-  const isMangkir =
-    program.status_tbc === 'Mangkir' ||
-    (program.status_tbc === 'Dalam Pengobatan' && expectedMonthsPassed > (program.bulan_ke || 1));
+  const isMangkir = isMangkirTbc(program);
 
   // WhatsApp reminder message
   const handleWhatsAppContact = () => {
@@ -143,9 +158,13 @@ export function TbcControlCard({ program, onRefresh }: TbcControlCardProps) {
               <span>Mangkir Kontrol</span>
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-              <CheckCircle className="w-3.5 h-3.5 text-emerald-600" weight="bold" />
-              <span>{program.status_tbc}</span>
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border ${
+                STATUS_BADGE_CLASS[program.status_tbc] ?? 'bg-slate-100 text-slate-800 border-slate-300'
+              }`}
+            >
+              <StatusIcon status={program.status_tbc} />
+              <span>{tbcStatusLabel(program.status_tbc)}</span>
             </span>
           )}
           <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 border border-slate-200">
@@ -402,7 +421,7 @@ export function TbcControlCard({ program, onRefresh }: TbcControlCardProps) {
                 }
                 className="w-full px-3.5 py-2.5 bg-white hover:bg-slate-50 border border-slate-300 rounded-xl flex items-center justify-between text-left text-xs font-medium text-slate-900 shadow-xs focus:ring-4 focus:ring-teal-500/10 focus:border-teal-600 transition"
               >
-                <div className="font-bold text-slate-900">{statusTbc}</div>
+                <div className="font-bold text-slate-900">{tbcStatusLabel(statusTbc)}</div>
                 <CaretDown
                   className={`w-4 h-4 text-slate-500 transition-transform ${
                     activeDropdown === 'status' ? 'rotate-180' : ''
@@ -412,31 +431,24 @@ export function TbcControlCard({ program, onRefresh }: TbcControlCardProps) {
 
               {activeDropdown === 'status' && (
                 <div className="absolute top-full mt-1.5 inset-x-0 z-50 bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl shadow-popover p-1.5 space-y-1 animate-popover">
-                  {(
-                    [
-                      { id: 'Dalam Pengobatan', desc: 'Pasien aktif berobat dan mengambil OAT rutin' },
-                      { id: 'Sembuh', desc: 'Pengobatan selesai dengan hasil dahak BTA negatif' },
-                      { id: 'Pengobatan Lengkap', desc: '6 bulan OAT tuntas tanpa data lab akhir' },
-                      { id: 'Mangkir', desc: 'Tidak kontrol > 7 hari dari jadwal yang ditentukan' },
-                    ] as const
-                  ).map((s) => (
+                  {TBC_STATUS_OPTIONS.map((s) => (
                     <div
-                      key={s.id}
+                      key={s.value}
                       onClick={() => {
-                        setStatusTbc(s.id);
+                        setStatusTbc(s.value);
                         setActiveDropdown(null);
                       }}
                       className={`flex items-center justify-between p-2 rounded-xl cursor-pointer transition ${
-                        statusTbc === s.id
+                        statusTbc === s.value
                           ? 'bg-teal-50 text-teal-900 font-bold'
                           : 'hover:bg-slate-100 text-slate-700'
                       }`}
                     >
                       <div>
-                        <div>{s.id}</div>
-                        <div className="text-[10px] text-slate-500 font-normal">{s.desc}</div>
+                        <div>{s.label}</div>
+                        <div className="text-[10px] text-slate-500 font-normal">{s.description}</div>
                       </div>
-                      {statusTbc === s.id && <Check className="w-4 h-4 text-teal-600" weight="bold" />}
+                      {statusTbc === s.value && <Check className="w-4 h-4 text-teal-600" weight="bold" />}
                     </div>
                   ))}
                 </div>

@@ -8,6 +8,7 @@ import type { TbcProgram } from '@/types/database';
 import { CLINIC_PROFILE } from '@/constants/clinic';
 import { Modal, Button } from '@/components/ui';
 import { formatDateIndo } from '@/lib/utils';
+import { tbcStatusLabel } from '@/lib/program-status';
 
 export interface TbTreatmentCardPrintProps {
   isOpen: boolean;
@@ -122,7 +123,8 @@ export function TbTreatmentCardPrint({ isOpen, onClose, program }: TbTreatmentCa
               </thead>
               <tbody>
                 {[
-                  { m: 1, fase: 'Intensif (4FDC harian)', bta: 'Awal Pengobatan: Positif', checkBta: false },
+                  // No initial result is stored, so month 1 only names the stage.
+                  { m: 1, fase: 'Intensif (4FDC harian)', bta: 'Awal pengobatan', checkBta: false },
                   { m: 2, fase: 'Intensif (4FDC harian)', bta: 'Wajib Periksa Dahak Akhir Bln 2', checkBta: true },
                   { m: 3, fase: 'Lanjutan (2FDC)', bta: '-', checkBta: false },
                   { m: 4, fase: 'Lanjutan (2FDC)', bta: '-', checkBta: false },
@@ -178,7 +180,7 @@ export function TbTreatmentCardPrint({ isOpen, onClose, program }: TbTreatmentCa
               <div>
                 <span className="text-slate-500 block">Status Terakhir:</span>
                 <span className="font-bold text-slate-900 text-xs">
-                  {program.status_tbc} (Bulan ke-{program.bulan_ke || 1})
+                  {tbcStatusLabel(program.status_tbc)} (Bulan ke-{program.bulan_ke || 1})
                 </span>
                 <span className="text-[10px] text-slate-500 block mt-0.5">
                   BTA Terakhir: {program.hasil_dahak_akhir || 'Belum Periksa'}

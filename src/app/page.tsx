@@ -64,8 +64,8 @@ import {
   CashLiquidityCard,
   type CashLiquidityData,
 } from '@/components/dashboard/CashLiquidityCard';
-import type { CashFlow } from '@/types/database';
-import { circumcisionActiveSince } from '@/lib/program-status';
+import type { CashFlow, TbcProgram } from '@/types/database';
+import { circumcisionActiveSince, isMangkirTbc } from '@/lib/program-status';
 import { cashDateOrFilter, getVisitCashEvents } from '@/lib/cash-date';
 import { loadDrawerOpening } from '@/lib/drawer-opening-loader';
 
@@ -259,23 +259,12 @@ export default function DashboardPage() {
       const postCareData = postCareResult.error ? null : postCareResult.data;
       const recentCircCount = circResult.error ? 0 : circResult.count;
 
-      let mangkirTbc = 0;
-      if (tbcData) {
-        const referenceDate = new Date();
-        tbcData.forEach((t) => {
-          if (t.status_tbc === 'Mangkir') {
-            mangkirTbc++;
-          } else if (t.status_tbc === 'Dalam Pengobatan' && t.tanggal_mulai) {
-            const startD = new Date(t.tanggal_mulai);
-            const monthsPassed =
-              (referenceDate.getFullYear() - startD.getFullYear()) * 12 +
-              (referenceDate.getMonth() - startD.getMonth());
-            if (monthsPassed > (t.bulan_ke || 1)) {
-              mangkirTbc++;
-            }
-          }
-        });
-      }
+      // Same overdue rule as Program Khusus; final outcomes (Gagal, Putus Berobat,
+      // Meninggal, ...) never count.
+      const referenceDate = new Date();
+      const mangkirTbc = (tbcData ?? []).filter((t) =>
+        isMangkirTbc(t as Pick<TbcProgram, 'status_tbc' | 'bulan_ke' | 'tanggal_mulai'>, referenceDate)
+      ).length;
 
       const { todayPostCare, overduePostCare } = countPostCareAlerts(postCareData ?? [], todayStr);
       const recentCircumcision = recentCircCount || 0;

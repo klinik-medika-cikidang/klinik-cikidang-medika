@@ -3,7 +3,7 @@
  * Klinik Pratama Cikidang Medika
  */
 
-import type { TherapyPackageItemType } from '@/types/database';
+import type { TbcStatus, TherapyPackageItemType } from '@/types/database';
 
 export const CLINIC_PROFILE = {
   name: 'Klinik Pratama Cikidang Medika',
@@ -270,3 +270,25 @@ export const KASIR_CARRY_OVER_STATUSES = [
 
 // F-022: a circumcision stays on the active list for this many days, covering the H+7 control.
 export const SIRKUMSISI_ACTIVE_DAYS = 14;
+
+// F-027: TBC statuses offered in the update form. F-022 treats the first two as active.
+// 'Putus Berobat' is stored apart from 'Mangkir' so a drop-out never counts as active.
+export const TBC_ACTIVE_STATUSES = ['Dalam Pengobatan', 'Mangkir'] as const satisfies readonly TbcStatus[];
+
+export const TBC_FINISHED_STATUSES = [
+  'Sembuh',
+  'Pengobatan Lengkap',
+  'Gagal',
+  'Putus Berobat',
+  'Meninggal',
+] as const satisfies readonly TbcStatus[];
+
+export const TBC_STATUS_OPTIONS: ReadonlyArray<{ value: TbcStatus; label: string; description: string }> = [
+  { value: 'Dalam Pengobatan', label: 'Dalam Pengobatan', description: 'Pasien aktif berobat dan mengambil OAT rutin' },
+  { value: 'Mangkir', label: 'Mangkir', description: 'Tidak kontrol lebih dari 7 hari dari jadwal, masih bisa kembali berobat' },
+  { value: 'Sembuh', label: 'Sembuh', description: 'Pengobatan selesai dengan hasil dahak BTA negatif' },
+  { value: 'Pengobatan Lengkap', label: 'Pengobatan Lengkap', description: '6 bulan OAT tuntas tanpa data lab akhir' },
+  { value: 'Gagal', label: 'Gagal', description: 'Hasil evaluasi tetap atau kembali positif selama pengobatan' },
+  { value: 'Putus Berobat', label: 'Putus Berobat (Drop-out)', description: 'Berhenti minum OAT 2 bulan berturut-turut atau lebih' },
+  { value: 'Meninggal', label: 'Meninggal', description: 'Pasien meninggal dunia selama masa pengobatan' },
+];
