@@ -44,7 +44,9 @@ ALTER TABLE public.tbc_program_months ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Akses penuh public untuk aplikasi klinik - tbc_program_months"
   ON public.tbc_program_months;
 CREATE POLICY "Akses penuh public untuk aplikasi klinik - tbc_program_months"
-  ON public.tbc_program_months FOR ALL USING (true);
+  ON public.tbc_program_months FOR ALL TO authenticated USING (true) WITH CHECK (true);
+-- Unlike the older tbc_programs policy, this new table of medical data is limited to signed-in staff; every app screen requires login.
+REVOKE ALL ON public.tbc_program_months FROM anon;
 
 -- 3. Default month rows: 4FDC in months 1-2, 2FDC afterwards; sputum check planned in
 -- months 2, 5 and the last month, as the fixed 6-month card showed. Existing rows win.
