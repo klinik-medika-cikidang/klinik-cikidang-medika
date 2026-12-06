@@ -68,6 +68,7 @@ import type { CashFlow } from '@/types/database';
 import { circumcisionActiveSince } from '@/lib/program-status';
 import { cashDateOrFilter, getVisitCashEvents } from '@/lib/cash-date';
 import { loadDrawerOpening } from '@/lib/drawer-opening-loader';
+import { groupRevenueByMonth, patientRevenueEvents, recapMonthKey } from '@/lib/revenue-recap';
 
 export default function DashboardPage() {
   const [selectedPeriod, setSelectedPeriod] = useState<DashboardPeriod>('this_month');
@@ -468,9 +469,19 @@ export default function DashboardPage() {
         };
       });
 
+      // F-026: the 12-month bars split Kas Masuk into Umum, BPJS (kapitasi and extra
+      // charges), and other income, from the same rows and period as cashIn above.
+      const revenueByMonth = new Map(
+        groupRevenueByMonth(patientRevenueEvents(allVisits), allFlows, periodBounds ?? undefined).map((r) => [
+          recapMonthKey(r),
+          r,
+        ])
+      );
+
       // Format 12-month financial trends
       const formattedMonthlyFinances: MonthlyFinancialPoint[] = last12Months.map((m) => {
         const fin = monthlyFinanceMap[m] || { cashIn: 0, cashOut: 0 };
+        const revenue = revenueByMonth.get(m);
         const [y, mo] = m.split('-');
         const dateObj = new Date(Number(y), Number(mo) - 1, 1);
         const monthLabel = dateObj.toLocaleDateString('id-ID', { month: 'short' });
@@ -480,6 +491,10 @@ export default function DashboardPage() {
           cashIn: fin.cashIn,
           cashOut: fin.cashOut,
           netIncome: fin.cashIn - fin.cashOut,
+          umum: revenue?.umum ?? 0,
+          bpjsKapitasi: revenue?.bpjsKapitasi ?? 0,
+          bpjsTambahan: revenue?.bpjsTambahan ?? 0,
+          lainnya: revenue?.lainnya ?? 0,
         };
       });
 
