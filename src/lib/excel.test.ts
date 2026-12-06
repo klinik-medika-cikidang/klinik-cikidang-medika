@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { visitCashInRange } from './cash-date';
+import { cancellationsCashInRange } from './payment-cancellation';
 import {
   buildCashReceiptRows,
   buildFullClinicWorkbook,
   buildVisitsWorkbook,
   cashReceiptSheetData,
   FULL_WORKBOOK_SHEET_NAMES,
+  type CashReceiptCancellationSource,
   type CashReceiptSource,
 } from './excel';
 
@@ -51,6 +53,56 @@ describe('buildCashReceiptRows', () => {
       expect(rows.reduce((sum, r) => sum + r.nominal, 0)).toBe(kpi);
     }
   });
+
+  // F-025: paid Rp 80.000 cash on 30 Oct, cancelled on 2 Nov.
+  const cancelled: CashReceiptCancellationSource = {
+    visit_id: 'v-6',
+    tanggal_batal: '2026-11-02',
+    jenis_pasien: 'UMUM',
+    tanggal_bayar: '2026-10-30',
+    metode_bayar: 'Tunai',
+    nominal_bayar: 80000,
+    tanggal_pelunasan: null,
+    metode_pelunasan: null,
+    nominal_pelunasan: null,
+    tanggal_periksa: '2026-10-30',
+    no_rm: 'RM-6',
+    nama_pasien: 'F',
+  };
+
+  it('keeps a cancelled payment on its payment day and reverses it on the cancellation day', () => {
+    const october = buildCashReceiptRows([], '2026-10-01', '2026-10-31', [cancelled]);
+    expect(october).toEqual([
+      {
+        tanggal_bayar: '2026-10-30',
+        tanggal_periksa: '2026-10-30',
+        no_rm: 'RM-6',
+        nama_pasien: 'F',
+        jenis_pasien: 'UMUM',
+        metode: 'Tunai',
+        nominal: 80000,
+        keterangan: 'Dibatalkan 2026-11-02',
+      },
+    ]);
+    const november = buildCashReceiptRows([], '2026-11-01', '2026-11-30', [cancelled]);
+    expect(november.map((r) => [r.tanggal_bayar, r.nominal, r.keterangan])).toEqual([
+      ['2026-11-02', -80000, 'Pembatalan pembayaran'],
+    ]);
+  });
+
+  it('still totals the Laporan cash billing with cancellations', () => {
+    for (const [start, end] of [
+      ['2026-10-01', '2026-10-31'],
+      ['2026-11-01', '2026-11-30'],
+      [null, null],
+    ] as const) {
+      const kpi =
+        visits.reduce((sum, v) => sum + visitCashInRange(v, start, end), 0) +
+        cancellationsCashInRange([cancelled], start, end);
+      const rows = buildCashReceiptRows(visits, start, end, [cancelled]);
+      expect(rows.reduce((sum, r) => sum + r.nominal, 0)).toBe(kpi);
+    }
+  });
 });
 
 describe('cashReceiptSheetData', () => {
@@ -58,7 +110,16 @@ describe('cashReceiptSheetData', () => {
     const rows = buildCashReceiptRows(visits, '2026-10-01', '2026-10-31');
     const data = cashReceiptSheetData(rows, { start: '2026-10-01', end: '2026-10-31' });
     const header = data.find((r) => r[0] === 'Tanggal Bayar');
-    expect(header).toEqual(['Tanggal Bayar', 'Tanggal Periksa', 'No RM', 'Nama Pasien', 'Jenis Pasien', 'Metode', 'Nominal (Rp)']);
+    expect(header).toEqual([
+      'Tanggal Bayar',
+      'Tanggal Periksa',
+      'No RM',
+      'Nama Pasien',
+      'Jenis Pasien',
+      'Metode',
+      'Nominal (Rp)',
+      'Keterangan',
+    ]);
     expect(data[data.length - 1]).toEqual(['Total Penerimaan', '', '', '', '', '', 420000]);
   });
 

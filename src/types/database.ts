@@ -75,9 +75,36 @@ export type Visit = {
   tanggal_pelunasan?: string | null;
   nominal_pelunasan?: number | null;
   metode_pelunasan?: 'Tunai' | 'TF' | null;
+  /** F-025: last time the owner cancelled a payment of this visit. */
+  pembayaran_dibatalkan_pada?: string | null;
   pasien?: Patient;
   dokter?: Doctor;
   created_at: string;
+};
+
+// F-025: append-only audit of one cancelled payment. The amounts stay on their original
+// payment dates and are reversed on tanggal_batal (see src/lib/payment-cancellation.ts).
+export type PaymentCancellation = {
+  id: string;
+  visit_id: string;
+  /** WIB date the reduction is booked on. */
+  tanggal_batal: string;
+  dibatalkan_pada: string;
+  dibatalkan_oleh: string | null;
+  dibatalkan_oleh_nama: string | null;
+  alasan: string;
+  status_asal: 'Lunas' | 'Piutang';
+  jenis_pasien: 'BPJS' | 'UMUM' | null;
+  total_tagihan: number;
+  piutang_asal: number;
+  /** Date of the first payment that was cancelled. */
+  tanggal_bayar: string;
+  metode_bayar: 'Tunai' | 'TF';
+  nominal_bayar: number;
+  tanggal_pelunasan: string | null;
+  metode_pelunasan: 'Tunai' | 'TF' | null;
+  nominal_pelunasan: number | null;
+  total_dibatalkan: number;
 };
 
 export type CashFlow = {

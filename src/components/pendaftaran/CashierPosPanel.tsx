@@ -404,6 +404,9 @@ export function CashierPosPanel({
                               Tunggakan · {formatDateShort(visit.tanggal_periksa)}
                             </Badge>
                           )}
+                          {visit.pembayaran_dibatalkan_pada && (
+                            <Badge variant="danger">Pembayaran dibatalkan</Badge>
+                          )}
                         </div>
                         <p className="text-[11px] text-slate-600 mt-0.5 truncate font-medium">
                           {visit.terapi_obat ? (
@@ -510,6 +513,13 @@ export function CashierPosPanel({
                   <Badge variant="warning" className="font-mono">
                     Tunggakan · Periksa {formatDateShort(selectedVisit.tanggal_periksa)}
                   </Badge>
+                )}
+                {/* F-025: tells the cashier why a visit is back and which paths are open. */}
+                {selectedVisit.pembayaran_dibatalkan_pada && (
+                  <p className="text-[11px] leading-snug text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5">
+                    Pembayaran sebelumnya dibatalkan pemilik. Terima pembayaran ulang, bebaskan biaya
+                    (pasien umum), atau batalkan antrean.
+                  </p>
                 )}
 
                 {/* Diagnosis & Procedure Tags */}

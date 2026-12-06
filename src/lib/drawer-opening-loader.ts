@@ -1,7 +1,9 @@
 import type { createClient } from '@/lib/supabase/client';
 import type { CashDrawerOpening } from '@/types/database';
 import { formatLocalDateToYMD } from '@/lib/utils';
-import { cashDateOrFilter, drawerCashEntries, type CashDateVisit } from '@/lib/cash-date';
+import { cashDateOrFilter, type CashDateVisit } from '@/lib/cash-date';
+import { drawerCashEntriesWithCancellations } from '@/lib/payment-cancellation';
+import { loadPaymentCancellations } from '@/lib/payment-cancellation-loader';
 import {
   drawerNetByDay,
   monthStart,
@@ -68,7 +70,7 @@ export async function loadDrawerOpening(
     const carryEnd = formatLocalDateToYMD(new Date(y, m - 1, 0));
     const carryStart = latest.periode;
 
-    const [visits, flows] = await Promise.all([
+    const [visits, flows, cancellations] = await Promise.all([
       fetchAllPages<CashVisitRow>((from, to) =>
         supabase
           .from('visits')
@@ -90,9 +92,11 @@ export async function loadDrawerOpening(
           .order('id', { ascending: true })
           .range(from, to)
       ),
+      // F-025: a payment cancelled inside the carry range changes the drawer on its own day.
+      loadPaymentCancellations(supabase, { start: carryStart, end: carryEnd }),
     ]);
 
-    const entries = drawerCashEntries(visits, carryStart, carryEnd);
+    const entries = drawerCashEntriesWithCancellations(visits, cancellations, carryStart, carryEnd);
     monthlyNet = sumDrawerNetByMonth(drawerNetByDay(entries, flows));
   }
 

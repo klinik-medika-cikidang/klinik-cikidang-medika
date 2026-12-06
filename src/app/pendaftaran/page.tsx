@@ -20,6 +20,7 @@ import { RegisterVisitModal } from '@/components/pendaftaran/RegisterVisitModal'
 import { ReceiptModal } from '@/components/pendaftaran/ReceiptModal';
 import { QueueTicketModal } from '@/components/pendaftaran/QueueTicketModal';
 import { CancelQueueModal } from '@/components/rekam-medis/CancelQueueModal';
+import { CancelPaymentModal } from '@/components/pendaftaran/CancelPaymentModal';
 import { formatLocalDateToYMD, formatRupiah, normalizeRupiah, getErrorMessage } from '@/lib/utils';
 import {
   buildSettlePaymentDates,
@@ -33,6 +34,13 @@ import {
   type CashDateVisit,
   requiresFullPayoff,
 } from '@/lib/cash-date';
+import {
+  cancellationsCashInRange,
+  describePaymentCancellationError,
+  paidVisitCancelQueueMessage,
+  type PaymentCancellationCashRow,
+} from '@/lib/payment-cancellation';
+import { loadPaymentCancellations } from '@/lib/payment-cancellation-loader';
 import { KASIR_CARRY_OVER_DAYS, KASIR_CARRY_OVER_STATUSES } from '@/constants/clinic';
 
 const VISIT_SELECT = `
@@ -58,9 +66,6 @@ const CASH_EVENT_COLUMNS = `
 const STALE_PAYMENT_MESSAGE =
   'Data pembayaran kunjungan ini baru saja berubah di layar lain. Antrean sudah dimuat ulang, periksa tagihannya lalu simpan lagi.';
 
-const PAID_VISIT_CANCEL_MESSAGE =
-  'Kunjungan ini sudah menerima pembayaran, jadi tidak bisa dibatalkan. Selesaikan sisa tagihannya di kasir.';
-
 const getJakartaToday = () =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
 
@@ -81,6 +86,8 @@ export default function PendaftaranKasirPage() {
 
 function PendaftaranKasirContent() {
   const { role } = useAuth();
+  // F-025: UI gate only; cancel_visit_payment checks the owner role in the database.
+  const isOwner = role === 'owner';
   const [visits, setVisits] = useState<Visit[]>([]);
   const [queueDate, setQueueDate] = useState(getJakartaToday);
   const [isLoadingVisits, setIsLoadingVisits] = useState(true);
@@ -101,6 +108,7 @@ function PendaftaranKasirContent() {
   const [activeTicketVisit, setActiveTicketVisit] = useState<Visit | null>(null);
   const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
   const [visitToCancel, setVisitToCancel] = useState<Visit | null>(null);
+  const [paymentToCancel, setPaymentToCancel] = useState<Visit | null>(null);
 
   const posPanelRef = useRef<HTMLDivElement>(null);
 
@@ -168,7 +176,7 @@ function PendaftaranKasirContent() {
       sinceDate.setDate(sinceDate.getDate() - KASIR_CARRY_OVER_DAYS);
       const sinceStr = formatLocalDateToYMD(sinceDate);
 
-      const [todayResult, carryOverResult, cashTodayResult] = await Promise.all([
+      const [todayResult, carryOverResult, cashTodayResult, paidTodayResult, cancellationsToday] = await Promise.all([
         supabase
           .from('visits')
           .select(VISIT_SELECT)
@@ -183,6 +191,18 @@ function PendaftaranKasirContent() {
           .order('tanggal_periksa', { ascending: false })
           .order('nomor_antrian', { ascending: false }),
         supabase.from('visits').select(CASH_EVENT_COLUMNS).or(cashDateOrFilter(todayStr, todayStr)),
+        // F-025: arrears paid today leave the carry-over list once settled; listing them keeps
+        // today's payment reachable for a same-day Batalkan Pembayaran and its kuitansi.
+        supabase
+          .from('visits')
+          .select(VISIT_SELECT)
+          .lt('tanggal_periksa', todayStr)
+          .or(`tanggal_bayar.eq.${todayStr},tanggal_pelunasan.eq.${todayStr}`)
+          .order('tanggal_periksa', { ascending: false }),
+        loadPaymentCancellations(supabase, { start: todayStr, end: todayStr }).then(
+          (rows): { rows: PaymentCancellationCashRow[]; error: unknown } => ({ rows, error: null }),
+          (error: unknown) => ({ rows: [] as PaymentCancellationCashRow[], error })
+        ),
       ]);
 
       if (todayResult.error) throw todayResult.error;
@@ -202,7 +222,19 @@ function PendaftaranKasirContent() {
       const carryOverList = carryOverRows.filter(
         (v) => !todayIds.has(v.id)
       );
-      const visitList = [...todayList, ...carryOverList];
+      if (paidTodayResult.error) {
+        console.error('Error fetching arrears paid today:', paidTodayResult.error);
+      }
+      const listedIds = new Set([...todayIds, ...carryOverList.map((v) => v.id)]);
+      const paidTodayList = paidTodayResult.error
+        ? []
+        : ((paidTodayResult.data as unknown as Visit[]) || []).filter(
+            // Open balances stay governed by the carry-over window above.
+            (v) =>
+              !listedIds.has(v.id) &&
+              !(KASIR_CARRY_OVER_STATUSES as readonly string[]).includes(v.status_pembayaran)
+          );
+      const visitList = [...todayList, ...carryOverList, ...paidTodayList];
       setQueueDate(todayStr);
       setVisits(visitList);
 
@@ -222,7 +254,16 @@ function PendaftaranKasirContent() {
       } else {
         cashRows = (cashTodayResult.data as unknown as CashDateVisit[]) || [];
       }
-      const rev = cashRows.reduce((sum, v) => sum + visitCashInRange(v, todayStr, todayStr), 0);
+      if (cancellationsToday.error) {
+        console.error('Error fetching payment cancellations:', cancellationsToday.error);
+        toast.warning('Penerimaan kasir hari ini belum lengkap.', {
+          description: getErrorMessage(cancellationsToday.error, 'Pembayaran yang dibatalkan belum ikut terhitung.'),
+        });
+      }
+      // A payment cancelled today leaves today's money; one paid and cancelled today nets to zero.
+      const rev =
+        cashRows.reduce((sum, v) => sum + visitCashInRange(v, todayStr, todayStr), 0) +
+        cancellationsCashInRange(cancellationsToday.rows, todayStr, todayStr);
 
       setTodayStats({
         totalToday: total,
@@ -553,7 +594,7 @@ function PendaftaranKasirContent() {
 
   const handleOpenCancelModal = (visit: Visit) => {
     if (requiresFullPayoff(visit)) {
-      toast.error(PAID_VISIT_CANCEL_MESSAGE);
+      toast.error(paidVisitCancelQueueMessage(isOwner));
       return;
     }
     setVisitToCancel(visit);
@@ -577,9 +618,10 @@ function PendaftaranKasirContent() {
     }
     const current = freshRow as unknown as Visit;
     if (requiresFullPayoff(current)) {
-      toast.error(PAID_VISIT_CANCEL_MESSAGE);
+      const message = paidVisitCancelQueueMessage(isOwner);
+      toast.error(message);
       await fetchVisits();
-      throw new Error(PAID_VISIT_CANCEL_MESSAGE);
+      throw new Error(message);
     }
 
     const { data, error } = await supabase
@@ -614,6 +656,37 @@ function PendaftaranKasirContent() {
     });
 
     toast.success('Antrean kunjungan berhasil dibatalkan.');
+  };
+
+  const handleOpenCancelPayment = (visit: Visit) => {
+    setPaymentToCancel(visit);
+  };
+
+  // F-025: one RPC writes the audit row and resets the visit atomically. The owner check,
+  // the WIB cancellation date, and the amounts are decided by the database.
+  const handleCancelPayment = async (visit: Visit, reason: string, expectedTotal: number) => {
+    const supabase = createClient();
+    const { error } = await supabase.rpc('cancel_visit_payment', {
+      p_visit_id: visit.id,
+      p_alasan: reason,
+      p_expected_total: expectedTotal,
+    });
+
+    if (error) {
+      const message = describePaymentCancellationError(error);
+      console.error('Error cancelling payment:', error.code);
+      toast.error(message);
+      // A stale panel must reload before the owner tries again.
+      if (error.code === 'KC002' || error.code === 'KC001') await fetchVisits();
+      throw new Error(message);
+    }
+
+    const patientName = visit.pasien?.nama || '';
+    toast.success('Pembayaran dibatalkan.', {
+      description: `Pasien ${patientName} • ${formatRupiah(expectedTotal)} • kunjungan kembali ke Siap Bayar`,
+    });
+    if (selectedPosVisit?.id === visit.id) setSelectedPosVisit(null);
+    await fetchVisits();
   };
 
   const handleRestoreQueue = async (visit: Visit) => {
@@ -739,6 +812,7 @@ function PendaftaranKasirContent() {
         onRegisterVisit={handleRegisterVisit}
         onCancelVisit={handleOpenCancelModal}
         onRestoreVisit={handleRestoreQueue}
+        onCancelPayment={isOwner ? handleOpenCancelPayment : undefined}
       />
 
       {/* ============================================================== */}
@@ -801,6 +875,16 @@ function PendaftaranKasirContent() {
         }}
         onConfirm={handleCancelQueue}
       />
+
+      {isOwner && (
+        <CancelPaymentModal
+          isOpen={paymentToCancel !== null}
+          visit={paymentToCancel}
+          today={queueDate}
+          onClose={() => setPaymentToCancel(null)}
+          onConfirm={handleCancelPayment}
+        />
+      )}
     </div>
   );
 }

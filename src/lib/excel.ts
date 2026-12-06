@@ -2,6 +2,7 @@ import * as XLSX from 'xlsx';
 import { MONTH_NAMES_ID } from '@/constants/clinic';
 import { formatLocalDateToYMD, groupExpensesByMonth, isTransferPayment } from './utils';
 import { getVisitCashEvents, type CashDateVisit } from './cash-date';
+import { cancellationCashEvents, type PaymentCancellationCashRow } from './payment-cancellation';
 
 // toISOString() is UTC, so a file downloaded before 07:00 WIB was named after the
 // previous day.
@@ -57,9 +58,18 @@ export interface CashReceiptExportRow {
   jenis_pasien: string;
   metode: 'Tunai' | 'TF';
   nominal: number;
+  /** F-025: set on the rows of a cancelled payment. */
+  keterangan?: string;
 }
 
 export interface CashReceiptSource extends CashDateVisit {
+  no_rm: string;
+  nama_pasien: string;
+}
+
+/** A cancelled payment with the visit and patient fields the sheet prints. */
+export interface CashReceiptCancellationSource extends PaymentCancellationCashRow {
+  tanggal_periksa: string;
   no_rm: string;
   nama_pasien: string;
 }
@@ -82,17 +92,20 @@ const VISIT_BILL_LABEL = 'Total Tagihan (tgl periksa)';
 /**
  * Cash events received inside [start, end] (empty bounds mean unbounded). Built from the same
  * getVisitCashEvents as the Laporan "Akumulasi Billing Kasir", so both totals match for the
- * same visits.
+ * same visits. A cancelled payment (F-025) adds its original receipt on the payment day and a
+ * negative row on the cancellation day.
  */
 export function buildCashReceiptRows(
   visits: CashReceiptSource[],
   start?: string | null,
-  end?: string | null
+  end?: string | null,
+  cancellations: CashReceiptCancellationSource[] = []
 ): CashReceiptExportRow[] {
   const rows: CashReceiptExportRow[] = [];
+  const inRange = (date: string) => !((start && date < start) || (end && date > end));
   for (const v of visits) {
     for (const e of getVisitCashEvents(v)) {
-      if ((start && e.date < start) || (end && e.date > end)) continue;
+      if (!inRange(e.date)) continue;
       rows.push({
         tanggal_bayar: e.date,
         tanggal_periksa: v.tanggal_periksa,
@@ -101,6 +114,21 @@ export function buildCashReceiptRows(
         jenis_pasien: v.jenis_pasien || '-',
         metode: isTransferPayment(e.method) ? 'TF' : 'Tunai',
         nominal: e.amount,
+      });
+    }
+  }
+  for (const c of cancellations) {
+    for (const e of cancellationCashEvents(c)) {
+      if (!inRange(e.date)) continue;
+      rows.push({
+        tanggal_bayar: e.date,
+        tanggal_periksa: c.tanggal_periksa,
+        no_rm: c.no_rm,
+        nama_pasien: c.nama_pasien,
+        jenis_pasien: c.jenis_pasien || '-',
+        metode: isTransferPayment(e.method) ? 'TF' : 'Tunai',
+        nominal: e.amount,
+        keterangan: e.kind === 'reversal' ? 'Pembatalan pembayaran' : `Dibatalkan ${c.tanggal_batal}`,
       });
     }
   }
@@ -118,8 +146,17 @@ export function cashReceiptSheetData(
     ...createMetadataHeader('PENERIMAAN KASIR MENURUT TANGGAL BAYAR', dateRange),
     ['Totalnya sama dengan Akumulasi Billing Kasir di Laporan untuk filter yang sama.'],
     [],
-    ['Tanggal Bayar', 'Tanggal Periksa', 'No RM', 'Nama Pasien', 'Jenis Pasien', 'Metode', 'Nominal (Rp)'],
-    ...rows.map((r) => [r.tanggal_bayar, r.tanggal_periksa, r.no_rm, r.nama_pasien, r.jenis_pasien, r.metode, r.nominal]),
+    ['Tanggal Bayar', 'Tanggal Periksa', 'No RM', 'Nama Pasien', 'Jenis Pasien', 'Metode', 'Nominal (Rp)', 'Keterangan'],
+    ...rows.map((r) => [
+      r.tanggal_bayar,
+      r.tanggal_periksa,
+      r.no_rm,
+      r.nama_pasien,
+      r.jenis_pasien,
+      r.metode,
+      r.nominal,
+      r.keterangan ?? '',
+    ]),
     ['Total Penerimaan', '', '', '', '', '', total],
   ];
 }

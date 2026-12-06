@@ -121,4 +121,14 @@ describe('resolveReconciliationView', () => {
     });
     expect(balanced.balance).toBe('balanced');
   });
+
+  it('subtracts a payment cancelled on this day from the drawer (F-025)', () => {
+    const view = resolveReconciliationView({
+      opening: opening({ daily: 50_000 }),
+      scope: 'daily',
+      active: metrics({ cashVisitsTotal: -50_000 }),
+    });
+    expect(view.remaining).toBe(0);
+    expect(view.balance).toBe('balanced');
+  });
 });

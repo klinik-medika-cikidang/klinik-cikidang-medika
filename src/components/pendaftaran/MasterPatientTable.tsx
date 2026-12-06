@@ -13,6 +13,7 @@ import {
   PlusCircle,
   XCircle,
   ArrowCounterClockwise,
+  ArrowUUpLeft,
 } from '@phosphor-icons/react';
 import type { Visit, Patient } from '@/types/database';
 import { createClient } from '@/lib/supabase/client';
@@ -20,6 +21,7 @@ import { Badge } from '@/components/ui/Badge';
 import { toast } from 'sonner';
 import { cn, formatDateShort } from '@/lib/utils';
 import { requiresFullPayoff } from '@/lib/cash-date';
+import { getCancellablePayment, paidVisitCancelQueueMessage } from '@/lib/payment-cancellation';
 
 export type TableFilterTab =
   | 'hari_ini'
@@ -42,6 +44,8 @@ export interface MasterPatientTableProps {
   onRegisterVisit: (patient: Patient) => void;
   onCancelVisit?: (visit: Visit) => void;
   onRestoreVisit?: (visit: Visit) => void;
+  /** F-025: passed for the owner only, so dokter_admin never sees the action. */
+  onCancelPayment?: (visit: Visit) => void;
 }
 
 interface SearchSuggestion {
@@ -64,6 +68,7 @@ export function MasterPatientTable({
   onRegisterVisit,
   onCancelVisit,
   onRestoreVisit,
+  onCancelPayment,
 }: MasterPatientTableProps) {
   const [activeTab, setActiveTab] = useState<TableFilterTab>('hari_ini');
   const [searchQuery, setSearchQuery] = useState('');
@@ -722,6 +727,9 @@ export function MasterPatientTable({
                               Tunggakan · {formatDateShort(visit.tanggal_periksa)}
                             </Badge>
                           )}
+                          {visit.pembayaran_dibatalkan_pada && (
+                            <Badge variant="danger">Pembayaran dibatalkan</Badge>
+                          )}
                         </div>
                       ) : isSettled(visit) ? (
                         <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
@@ -775,6 +783,19 @@ export function MasterPatientTable({
                           </button>
                         )}
 
+                        {onCancelPayment && getCancellablePayment(visit) && (
+                          <button
+                            type="button"
+                            onClick={() => onCancelPayment(visit)}
+                            className="px-2.5 py-1.5 bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 rounded-xl text-[11px] font-bold shadow-btn-secondary transition-colors tactile-btn flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600"
+                            title="Batalkan pembayaran kunjungan ini (khusus pemilik)"
+                            aria-label={`Batalkan pembayaran ${patientName}`}
+                          >
+                            <ArrowUUpLeft className="w-3.5 h-3.5" weight="bold" />
+                            <span className="hidden sm:inline">Batalkan Pembayaran</span>
+                          </button>
+                        )}
+
                         {/* 3. Primary Action: Karcis */}
                         {isWaitingDoctor(visit) && (
                           <button
@@ -796,11 +817,7 @@ export function MasterPatientTable({
                             <button
                               type="button"
                               aria-disabled="true"
-                              onClick={() =>
-                                toast.error(
-                                  'Kunjungan ini sudah menerima pembayaran, jadi tidak bisa dibatalkan. Selesaikan sisa tagihannya di kasir.'
-                                )
-                              }
+                              onClick={() => toast.error(paidVisitCancelQueueMessage(Boolean(onCancelPayment)))}
                               className="p-1.5 bg-slate-50 text-slate-400 border border-slate-200 rounded-xl text-[11px] font-bold transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center cursor-not-allowed"
                               title="Tidak bisa dibatalkan karena sudah ada pembayaran"
                               aria-label={`Antrean ${patientName} tidak bisa dibatalkan karena sudah ada pembayaran`}
