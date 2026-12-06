@@ -3,7 +3,7 @@
  * Klinik Pratama Cikidang Medika
  */
 
-import type { TbcStatus, TherapyPackageItemType } from '@/types/database';
+import type { TbcEvaluationType, TbcStatus, TherapyPackageItemType } from '@/types/database';
 
 export const CLINIC_PROFILE = {
   name: 'Klinik Pratama Cikidang Medika',
@@ -287,8 +287,36 @@ export const TBC_STATUS_OPTIONS: ReadonlyArray<{ value: TbcStatus; label: string
   { value: 'Dalam Pengobatan', label: 'Dalam Pengobatan', description: 'Pasien aktif berobat dan mengambil OAT rutin' },
   { value: 'Mangkir', label: 'Mangkir', description: 'Tidak kontrol lebih dari 7 hari dari jadwal, masih bisa kembali berobat' },
   { value: 'Sembuh', label: 'Sembuh', description: 'Pengobatan selesai dengan hasil dahak BTA negatif' },
-  { value: 'Pengobatan Lengkap', label: 'Pengobatan Lengkap', description: '6 bulan OAT tuntas tanpa data lab akhir' },
+  { value: 'Pengobatan Lengkap', label: 'Pengobatan Lengkap', description: 'OAT tuntas sesuai durasi kartu tanpa data lab akhir' },
   { value: 'Gagal', label: 'Gagal', description: 'Hasil evaluasi tetap atau kembali positif selama pengobatan' },
   { value: 'Putus Berobat', label: 'Putus Berobat (Drop-out)', description: 'Berhenti minum OAT 2 bulan berturut-turut atau lebih' },
   { value: 'Meninggal', label: 'Meninggal', description: 'Pasien meninggal dunia selama masa pengobatan' },
 ];
+
+// F-027 (CR-07): the doctor picks the treatment length per patient.
+export const TBC_DURATION_OPTIONS = [6, 7, 8, 9] as const;
+export const TBC_DEFAULT_DURATION = 6;
+// Months 1 and 2 are always the intensive phase, whatever the duration.
+export const TBC_INTENSIVE_MONTHS = 2;
+
+// Suggested regimens; the doctor can type another one. Dose is always typed by the doctor.
+export const TBC_REGIMEN_OPTIONS = ['4FDC', '2FDC', 'RHZE', 'RH'] as const;
+export const TBC_PHASE_DEFAULT_REGIMEN = { Intensif: '4FDC', Lanjutan: '2FDC' } as const;
+
+export const TBC_EVALUATION_TYPES: readonly TbcEvaluationType[] = ['Dahak BTA', 'Rontgen', 'Lab', 'Pemeriksaan Fisik'];
+// Months with a planned sputum check on a new card; the last month is added per duration.
+export const TBC_DEFAULT_EVALUATION_MONTHS = [2, 5] as const;
+
+// Column lengths in tbc_program_months and tbc_programs.alasan_mulai_ulang.
+export const TBC_REGIMEN_MAX_LENGTH = 60;
+export const TBC_DOSIS_MAX_LENGTH = 120;
+export const TBC_HASIL_EVALUASI_MAX_LENGTH = 200;
+export const TBC_RESTART_REASON_MAX_LENGTH = 500;
+
+export const TBC_DAHAK_RESULT_OPTIONS = [
+  'Belum Periksa',
+  'Negatif (-)',
+  'Positif (+)',
+  'Positif (++)',
+  'Positif (+++)',
+] as const;

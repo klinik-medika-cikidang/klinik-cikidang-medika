@@ -61,7 +61,7 @@ Expected file scope: `src/components/program-khusus/TbTreatmentCardPrint.tsx`.
 
 Evidence: month 1 reads "Awal pengobatan" in neutral text; the final status uses its UI label. Visual check pending on staging (TASK-009).
 
-### [ ] TASK-003 — Migration
+### [x] TASK-003 — Migration
 
 Requirement references: FR-003 to FR-006, NFR-SEC-001, NFR-REL-001.
 
@@ -71,39 +71,39 @@ Expected file scope: `supabase/migrations/20261206_f027_tbc_flexible_card.sql`.
 
 Constraints: idempotent, additive, no result backfill, not applied from this task.
 
-Evidence: Pending.
+Evidence: file written; idempotent (`IF NOT EXISTS`, `DROP ... IF EXISTS`, `ON CONFLICT DO NOTHING`). Not executed against any database (no local Postgres in this environment); the SQL check is part of TASK-009.
 
-### [ ] TASK-004 — Types, constants and `src/lib/tbc-card.ts` with tests
+### [x] TASK-004 — Types, constants and `src/lib/tbc-card.ts` with tests
 
 Requirement references: FR-003, FR-004, FR-005, FR-006 validation, BR-004.
 
-Evidence: Pending.
+Evidence: `src/lib/tbc-card.test.ts` 31 tests (duration, phases, month generation for 6 and 9 months, stored overrides, resize, pick-up dates, regimen normalize/merge/resolve, display text, save parameters, restart validation, reminder text), all passing.
 
-### [ ] TASK-005 — Update and restart modals, screen card
+### [x] TASK-005 — Update and restart modals, screen card
 
 Requirement references: FR-003 to FR-006, NFR-A11Y-001, NFR-RESP-001.
 
 Expected file scope: `TbcControlCard.tsx`, `TbcUpdateModal.tsx`, `TbcRestartModal.tsx`.
 
-Evidence: Pending.
+Evidence: `npx tsc --noEmit` clean; build passes. Viewport check at 360/768/1024px not run here (needs a signed-in session with data); listed in TASK-009.
 
-### [ ] TASK-006 — Registration duration and active-card guard
+### [x] TASK-006 — Registration duration and active-card guard
 
 Requirement references: FR-003 AC-003.1, FR-007.
 
 Expected file scope: `NewTbcModal.tsx`.
 
-Evidence: Pending.
+Evidence: duration `Select` (default 6) and pre-insert active-card query; typecheck and build pass.
 
-### [ ] TASK-007 — Print card from data
+### [x] TASK-007 — Print card from data
 
 Requirement references: FR-005 AC-005.2/AC-005.3, FR-008.
 
 Expected file scope: `TbTreatmentCardPrint.tsx`.
 
-Evidence: Pending.
+Evidence: rows from `buildTbcMonths`, header "Evaluasi", `pageStyle` A4 portrait 10mm. One-page fit not printed here; listed in TASK-009.
 
-### [ ] TASK-008 — Page load and verification
+### [x] TASK-008 — Page load and verification
 
 Requirement references: AC-003.2, AC-006.3.
 
@@ -117,7 +117,7 @@ npx tsc --noEmit
 NEXT_PUBLIC_SUPABASE_URL=https://example.supabase.co NEXT_PUBLIC_SUPABASE_ANON_KEY=placeholder npm run build
 ```
 
-Evidence: Pending.
+Evidence (2026-12-06): `npm test` 272 passed (17 files); `npx tsc --noEmit` clean; `npm run build` with placeholder public env compiled and generated 12 routes.
 
 ### [ ] TASK-009 — Staging verification (manual, owner)
 

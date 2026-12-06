@@ -137,8 +137,28 @@ export type TbcProgram = {
   hasil_dahak_akhir?: string;
   status_tbc: TbcStatus;
   catatan?: string;
+  // F-027 columns. Optional so rows read before the migration still type-check;
+  // readers go through tbcDuration() for the default.
+  durasi_bulan?: number;
+  program_sebelumnya_id?: string | null;
+  alasan_mulai_ulang?: string | null;
+  months?: TbcProgramMonth[];
   pasien?: Patient;
   created_at: string;
+};
+
+export type TbcEvaluationType = 'Dahak BTA' | 'Rontgen' | 'Lab' | 'Pemeriksaan Fisik';
+
+// F-027: one row per treatment month (table tbc_program_months).
+export type TbcProgramMonth = {
+  id?: string;
+  program_id?: string;
+  bulan_ke: number;
+  fase: 'Intensif' | 'Lanjutan';
+  regimen: string;
+  dosis: string | null;
+  jenis_evaluasi: TbcEvaluationType | null;
+  hasil_evaluasi: string | null;
 };
 
 export type Circumcision = {

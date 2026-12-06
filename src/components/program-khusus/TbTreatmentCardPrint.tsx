@@ -9,6 +9,16 @@ import { CLINIC_PROFILE } from '@/constants/clinic';
 import { Modal, Button } from '@/components/ui';
 import { formatDateIndo } from '@/lib/utils';
 import { tbcStatusLabel } from '@/lib/program-status';
+import {
+  buildTbcMonths,
+  describeTbcEvaluation,
+  formatFaseRegimen,
+  tbcDuration,
+  tbcScheduleDate,
+} from '@/lib/tbc-card';
+
+// One A4 portrait page holds the header, the 6-9 month table and the footer.
+const A4_PAGE_STYLE = '@page { size: A4 portrait; margin: 10mm; } @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }';
 
 export interface TbTreatmentCardPrintProps {
   isOpen: boolean;
@@ -26,17 +36,20 @@ export function TbTreatmentCardPrint({ isOpen, onClose, program }: TbTreatmentCa
   const handlePrint = useReactToPrint({
     contentRef: printRef,
     documentTitle: `Kartu-TB01-${program?.pasien?.no_rm || 'TBC'}-${patientFullName.replace(/\s+/g, '_')}`,
+    pageStyle: A4_PAGE_STYLE,
   });
 
   if (!isOpen || !program) return null;
 
-  // Hitung perkiraan tanggal jadwal kontrol per bulan
-  const startDate = new Date(program.tanggal_mulai);
-  const getMonthDateStr = (monthIndex: number) => {
-    const d = new Date(startDate);
-    d.setMonth(d.getMonth() + (monthIndex - 1));
-    return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
-  };
+  const durasi = tbcDuration(program);
+  const currentMonth = Math.min(program.bulan_ke || 1, durasi);
+  const months = buildTbcMonths(durasi, program.months);
+  const getMonthDateStr = (bulan: number) =>
+    tbcScheduleDate(program.tanggal_mulai, bulan).toLocaleDateString('id-ID', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
 
   return (
     <Modal
@@ -78,7 +91,7 @@ export function TbTreatmentCardPrint({ isOpen, onClose, program }: TbTreatmentCa
 
           <div className="text-center py-1 bg-slate-50 rounded border border-slate-200 print:bg-transparent">
             <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900">
-              KARTU KONTROL PENGOBATAN OAT 6 BULAN
+              KARTU KONTROL PENGOBATAN OAT {durasi} BULAN
             </h2>
           </div>
 
@@ -108,48 +121,52 @@ export function TbTreatmentCardPrint({ isOpen, onClose, program }: TbTreatmentCa
             </div>
           </div>
 
-          {/* Tabel Kendali 6 Bulan Pengambilan Obat */}
-          <div className="overflow-x-auto">
+          {/* Tabel kendali pengambilan obat, satu baris per bulan */}
+          <div className="overflow-x-auto print:overflow-visible print:break-inside-avoid">
             <table className="w-full border-collapse border border-slate-300 text-[11px] text-left">
               <thead>
                 <tr className="bg-slate-100 text-slate-800 print:bg-slate-200">
                   <th className="border border-slate-300 py-1 px-2 text-center w-12">Bulan</th>
                   <th className="border border-slate-300 py-1 px-2">Fase & Regimen</th>
                   <th className="border border-slate-300 py-1 px-2">Jadwal Ambil Obat</th>
-                  <th className="border border-slate-300 py-1 px-2">Evaluasi Dahak BTA</th>
+                  <th className="border border-slate-300 py-1 px-2">Evaluasi</th>
                   <th className="border border-slate-300 py-1 px-2 text-center w-16">Status</th>
                   <th className="border border-slate-300 py-1 px-2 text-center w-16">Paraf</th>
                 </tr>
               </thead>
               <tbody>
-                {[
-                  // No initial result is stored, so month 1 only names the stage.
-                  { m: 1, fase: 'Intensif (4FDC harian)', bta: 'Awal pengobatan', checkBta: false },
-                  { m: 2, fase: 'Intensif (4FDC harian)', bta: 'Wajib Periksa Dahak Akhir Bln 2', checkBta: true },
-                  { m: 3, fase: 'Lanjutan (2FDC)', bta: '-', checkBta: false },
-                  { m: 4, fase: 'Lanjutan (2FDC)', bta: '-', checkBta: false },
-                  { m: 5, fase: 'Lanjutan (2FDC)', bta: 'Wajib Periksa Dahak Akhir Bln 5', checkBta: true },
-                  { m: 6, fase: 'Lanjutan (2FDC)', bta: 'Periksa Dahak Akhir Pengobatan', checkBta: true },
-                ].map((row) => {
-                  const isPastOrCurrent = (program.bulan_ke || 1) >= row.m;
+                {months.map((row) => {
+                  const isPastOrCurrent = currentMonth >= row.bulan_ke;
+                  const evaluation = describeTbcEvaluation(row);
                   return (
                     <tr
-                      key={row.m}
-                      className={row.m === program.bulan_ke ? 'bg-rose-50/70 font-semibold' : ''}
+                      key={row.bulan_ke}
+                      className={row.bulan_ke === currentMonth ? 'bg-rose-50/70 font-semibold' : ''}
                     >
                       <td className="border border-slate-300 py-1 px-2 text-center font-bold">
-                        Bln {row.m}
-                      </td>
-                      <td className="border border-slate-300 py-1 px-2">{row.fase}</td>
-                      <td className="border border-slate-300 py-1 px-2 font-mono">
-                        {getMonthDateStr(row.m)}
+                        Bln {row.bulan_ke}
                       </td>
                       <td className="border border-slate-300 py-1 px-2">
-                        {row.checkBta ? (
-                          <span className="font-semibold text-rose-700">{row.bta}</span>
-                        ) : (
-                          <span className="text-slate-500">{row.bta}</span>
+                        <span className="block">{formatFaseRegimen(row)}</span>
+                        {row.dosis && (
+                          <span className="block text-[10px] font-normal text-slate-600">Dosis: {row.dosis}</span>
                         )}
+                      </td>
+                      <td className="border border-slate-300 py-1 px-2 font-mono">
+                        {getMonthDateStr(row.bulan_ke)}
+                      </td>
+                      <td className="border border-slate-300 py-1 px-2">
+                        <span
+                          className={
+                            evaluation.tone === 'planned'
+                              ? 'font-semibold text-rose-700'
+                              : evaluation.tone === 'result'
+                              ? 'text-slate-900'
+                              : 'text-slate-500'
+                          }
+                        >
+                          {evaluation.text}
+                        </span>
                       </td>
                       <td className="border border-slate-300 py-1 px-2 text-center">
                         {isPastOrCurrent ? 'Sudah' : 'Belum'}
@@ -171,7 +188,7 @@ export function TbTreatmentCardPrint({ isOpen, onClose, program }: TbTreatmentCa
               <ul className="list-disc pl-3.5 space-y-0.5 text-slate-600">
                 <li>Minumlah obat OAT setiap hari di jam yang sama tanpa terputus.</li>
                 <li>Wajib membawa kartu ini setiap kontrol bulanan ke klinik.</li>
-                <li>Pemeriksaan dahak BTA diulang pada akhir bulan ke-2, 5, dan 6.</li>
+                <li>Evaluasi pengobatan dilakukan sesuai jadwal pada kolom Evaluasi.</li>
                 <li>Konsultasikan segera bila timbul mata/kulit kuning atau gatal hebat.</li>
               </ul>
             </div>
@@ -180,7 +197,7 @@ export function TbTreatmentCardPrint({ isOpen, onClose, program }: TbTreatmentCa
               <div>
                 <span className="text-slate-500 block">Status Terakhir:</span>
                 <span className="font-bold text-slate-900 text-xs">
-                  {tbcStatusLabel(program.status_tbc)} (Bulan ke-{program.bulan_ke || 1})
+                  {tbcStatusLabel(program.status_tbc)} (Bulan ke-{currentMonth} dari {durasi})
                 </span>
                 <span className="text-[10px] text-slate-500 block mt-0.5">
                   BTA Terakhir: {program.hasil_dahak_akhir || 'Belum Periksa'}

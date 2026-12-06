@@ -144,7 +144,9 @@ export default function ProgramKhususPage() {
       // 1. Fetch TBC programs
       const { data: tbcData, error: tbcErr } = await supabase
         .from('tbc_programs')
-        .select('*, pasien:patients(id, no_rm, nama, desa, usia, jenis_kelamin, no_telepon)')
+        .select(
+          '*, pasien:patients(id, no_rm, nama, desa, usia, jenis_kelamin, no_telepon), months:tbc_program_months(id, bulan_ke, fase, regimen, dosis, jenis_evaluasi, hasil_evaluasi)'
+        )
         .order('created_at', { ascending: false });
       if (tbcErr) throw tbcErr;
       setTbcList((tbcData as unknown as TbcProgram[]) || []);
@@ -353,7 +355,7 @@ export default function ProgramKhususPage() {
             </span>
           </div>
           <p className="text-xs text-slate-600 font-medium mt-0.5">
-            Kohort kartu kendali TBC 6 bulan, dokumentasi tindakan sirkumsisi foto privat WebP, dan agenda observasi
+            Kohort kartu kendali TBC 6 sampai 9 bulan, dokumentasi tindakan sirkumsisi foto privat WebP, dan agenda observasi
           </p>
         </div>
 
