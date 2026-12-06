@@ -66,7 +66,9 @@ import {
 } from '@/components/dashboard/CashLiquidityCard';
 import type { CashFlow } from '@/types/database';
 import { circumcisionActiveSince } from '@/lib/program-status';
-import { cashDateOrFilter, getVisitCashEvents } from '@/lib/cash-date';
+import { cashDateOrFilter } from '@/lib/cash-date';
+import { periodCashEvents } from '@/lib/payment-cancellation';
+import { loadPaymentCancellations } from '@/lib/payment-cancellation-loader';
 import { loadDrawerOpening } from '@/lib/drawer-opening-loader';
 
 export default function DashboardPage() {
@@ -215,6 +217,12 @@ export default function DashboardPage() {
         visitPage++;
       }
 
+      // F-025: cancelled payments, kept on their payment day and reversed on the cancellation day.
+      const allCancellations = await loadPaymentCancellations(
+        supabase,
+        startDate && endDate ? { start: startDate, end: endDate } : null
+      );
+
       // 3. Fetch cash flows
       let allFlows: any[] = [];
       let flowPage = 0;
@@ -306,27 +314,28 @@ export default function DashboardPage() {
         (v) => v.status_pembayaran !== 'Batal' && isInPeriod(v.tanggal_periksa)
       ).length;
 
+      // Cash follows the day it was received and the method it was paid with (F-021); a
+      // cancelled payment is reversed on its cancellation day (F-025).
+      periodCashEvents(allVisits, allCancellations).forEach((event) => {
+        const isTransfer = isTransferPayment(event.method);
+        if (!isInPeriod(event.date)) return;
+        const cashMonthKey = event.date.substring(0, 7);
+        if (!dailyFinanceMap[event.date]) {
+          dailyFinanceMap[event.date] = { cashIn: 0, cashOut: 0 };
+        }
+        if (!monthlyFinanceMap[cashMonthKey]) {
+          monthlyFinanceMap[cashMonthKey] = { cashIn: 0, cashOut: 0 };
+        }
+        kasirRev += event.amount;
+        dailyFinanceMap[event.date].cashIn += event.amount;
+        monthlyFinanceMap[cashMonthKey].cashIn += event.amount;
+        if (isTransfer) tfRev += event.amount;
+        else tunaiRev += event.amount;
+        if (event.jenisPasien !== 'BPJS') umumRev += event.amount;
+      });
+
       allVisits.forEach((v) => {
         if (v.status_pembayaran === 'Batal') return;
-
-        // Cash follows the day it was received and the method it was paid with (F-021).
-        getVisitCashEvents(v).forEach((event) => {
-          const isTransfer = isTransferPayment(event.method);
-          if (!isInPeriod(event.date)) return;
-          const cashMonthKey = event.date.substring(0, 7);
-          if (!dailyFinanceMap[event.date]) {
-            dailyFinanceMap[event.date] = { cashIn: 0, cashOut: 0 };
-          }
-          if (!monthlyFinanceMap[cashMonthKey]) {
-            monthlyFinanceMap[cashMonthKey] = { cashIn: 0, cashOut: 0 };
-          }
-          kasirRev += event.amount;
-          dailyFinanceMap[event.date].cashIn += event.amount;
-          monthlyFinanceMap[cashMonthKey].cashIn += event.amount;
-          if (isTransfer) tfRev += event.amount;
-          else tunaiRev += event.amount;
-          if (v.jenis_pasien !== 'BPJS') umumRev += event.amount;
-        });
 
         // Visit counts, morbidity, and villages stay on the examination date.
         if (!isInPeriod(v.tanggal_periksa)) return;

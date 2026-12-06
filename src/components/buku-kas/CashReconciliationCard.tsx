@@ -85,7 +85,8 @@ export function resolveReconciliationView(params: {
     saldoAwal + active.cashVisitsTotal - active.cashExpensesTotal - active.cashDepositsTotal;
   const hasActivity =
     saldoAwal !== 0 ||
-    active.cashVisitsTotal > 0 ||
+    // A day with only a cancelled payment (F-025) has negative cash in and is still activity.
+    active.cashVisitsTotal !== 0 ||
     active.cashExpensesTotal > 0 ||
     active.cashDepositsTotal > 0;
   const balance: DrawerBalanceState =
@@ -379,13 +380,18 @@ export function CashReconciliationCard({
             </span>
           </div>
           {renderAmount(
-            movementsUnavailable ? null : `+ ${formatRupiah(active.cashVisitsTotal)}`,
+            movementsUnavailable
+              ? null
+              : active.cashVisitsTotal < 0
+                ? formatSigned(active.cashVisitsTotal)
+                : `+ ${formatRupiah(active.cashVisitsTotal)}`,
             'text-slate-900',
             isLoading
           )}
           <p className="text-[10px] text-slate-500 leading-snug">
             Penerimaan tunai fisik dari pembayaran pasien di loket, tidak termasuk transfer.
-            Karena itu bisa lebih kecil dari Pendapatan Kasir di Dashboard.
+            Karena itu bisa lebih kecil dari Pendapatan Kasir di Dashboard. Pembayaran tunai yang
+            dibatalkan mengurangi angka ini pada tanggal pembatalan.
           </p>
         </div>
 

@@ -34,12 +34,9 @@ import {
   summarizeExpensesByScope,
   getErrorMessage,
 } from '@/lib/utils';
-import {
-  cashDateOrFilter,
-  drawerCashEntries,
-  type CashDateVisit,
-  type DrawerCashEntry,
-} from '@/lib/cash-date';
+import { cashDateOrFilter, type CashDateVisit, type DrawerCashEntry } from '@/lib/cash-date';
+import { countDrawerVisits, drawerCashEntriesWithCancellations } from '@/lib/payment-cancellation';
+import { loadPaymentCancellations } from '@/lib/payment-cancellation-loader';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { drawerNetByDay, resolveDailyDrawerOpening } from '@/lib/drawer-opening';
 import { loadDrawerOpening, type DrawerOpeningState } from '@/lib/drawer-opening-loader';
@@ -163,12 +160,18 @@ export default function BukuKasPage() {
       const visitsQuery = isDokterAdmin
         ? Promise.resolve({ data: [] as CashVisitRow[], error: null })
         : fetchCashVisits();
+      // F-025: cancelled payments stay on their payment day and leave the drawer on the
+      // cancellation day, so they are loaded for the same month.
+      const cancellationsQuery = isDokterAdmin
+        ? Promise.resolve([])
+        : loadPaymentCancellations(supabase, { start: startOfMonth, end: lastDayOfMonth });
 
-      const [flowsRes, visitsRes] = await Promise.all([
+      const [flowsRes, visitsRes, monthCancellations] = await Promise.all([
         flowsQuery
           .order('tanggal', { ascending: false })
           .order('created_at', { ascending: false }),
         visitsQuery,
+        cancellationsQuery,
       ]);
 
       if (requestId !== cashFlowsRequestRef.current) return;
@@ -179,7 +182,9 @@ export default function BukuKasPage() {
       const loadedVisits = (visitsRes.data as unknown as CashVisitRow[]) || [];
 
       setCashFlows(loadedFlows);
-      setMonthCashEntries(drawerCashEntries(loadedVisits, startOfMonth, lastDayOfMonth));
+      setMonthCashEntries(
+        drawerCashEntriesWithCancellations(loadedVisits, monthCancellations, startOfMonth, lastDayOfMonth)
+      );
     } catch (err) {
       if (requestId !== cashFlowsRequestRef.current) return;
       console.error('Error fetching cash flows:', err);
@@ -246,8 +251,9 @@ export default function BukuKasPage() {
 
   const monthlyMetrics: DrawerReconciliationMetrics = {
     cashVisitsTotal: monthCashVisitsTotal,
-    // A Piutang paid off within the month brings two entries but is still one patient.
-    cashVisitsCount: new Set(monthCashEntries.map((e) => e.visitId)).size,
+    // A Piutang paid off within the month brings two entries but is still one patient, and a
+    // payment cancelled in full (F-025) leaves no patient in the drawer.
+    cashVisitsCount: countDrawerVisits(monthCashEntries),
     cashExpensesTotal: drawerExpenseFlows.reduce((acc, cf) => acc + (Number(cf.nominal) || 0), 0),
     cashExpensesCount: drawerExpenseFlows.length,
     cashDepositsTotal: totalSetorTunai,
@@ -266,7 +272,7 @@ export default function BukuKasPage() {
 
   const dailyMetrics: DrawerReconciliationMetrics = {
     cashVisitsTotal: dailyCashEntries.reduce((acc, e) => acc + e.amount, 0),
-    cashVisitsCount: dailyCashEntries.length,
+    cashVisitsCount: countDrawerVisits(dailyCashEntries),
     cashExpensesTotal: dailyExpenseFlows.reduce(
       (acc, cf) => acc + (Number(cf.nominal) || 0),
       0
