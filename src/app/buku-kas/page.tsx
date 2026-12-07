@@ -34,12 +34,10 @@ import {
   summarizeExpensesByScope,
   getErrorMessage,
 } from '@/lib/utils';
-import {
-  cashDateOrFilter,
-  drawerCashEntries,
-  type CashDateVisit,
-  type DrawerCashEntry,
-} from '@/lib/cash-date';
+import { cashDateOrFilter, type CashDateVisit, type DrawerCashEntry } from '@/lib/cash-date';
+import { countDrawerVisits, drawerCashEntriesWithCancellations } from '@/lib/payment-cancellation';
+import { loadPaymentCancellations } from '@/lib/payment-cancellation-loader';
+import { composeCashReceipts, summarizePatientReceipts, type PatientReceipts } from '@/lib/revenue-recap';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { drawerNetByDay, resolveDailyDrawerOpening } from '@/lib/drawer-opening';
 import { loadDrawerOpening, type DrawerOpeningState } from '@/lib/drawer-opening-loader';
@@ -64,6 +62,9 @@ export default function BukuKasPage() {
   const [cashFlows, setCashFlows] = useState<CashFlow[]>([]);
   // F-021: drawer cash per day received, not per examination day.
   const [monthCashEntries, setMonthCashEntries] = useState<DrawerCashEntry[]>([]);
+  // F-026: patient money of the month split into drawer cash and transfers, for the
+  // "Total Penerimaan Kas" card only; the drawer figures keep using monthCashEntries.
+  const [monthPatientReceipts, setMonthPatientReceipts] = useState<PatientReceipts>({ tunai: 0, transfer: 0 });
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -163,12 +164,18 @@ export default function BukuKasPage() {
       const visitsQuery = isDokterAdmin
         ? Promise.resolve({ data: [] as CashVisitRow[], error: null })
         : fetchCashVisits();
+      // F-025: cancelled payments stay on their payment day and leave the drawer on the
+      // cancellation day, so they are loaded for the same month.
+      const cancellationsQuery = isDokterAdmin
+        ? Promise.resolve([])
+        : loadPaymentCancellations(supabase, { start: startOfMonth, end: lastDayOfMonth });
 
-      const [flowsRes, visitsRes] = await Promise.all([
+      const [flowsRes, visitsRes, monthCancellations] = await Promise.all([
         flowsQuery
           .order('tanggal', { ascending: false })
           .order('created_at', { ascending: false }),
         visitsQuery,
+        cancellationsQuery,
       ]);
 
       if (requestId !== cashFlowsRequestRef.current) return;
@@ -179,7 +186,14 @@ export default function BukuKasPage() {
       const loadedVisits = (visitsRes.data as unknown as CashVisitRow[]) || [];
 
       setCashFlows(loadedFlows);
-      setMonthCashEntries(drawerCashEntries(loadedVisits, startOfMonth, lastDayOfMonth));
+      setMonthCashEntries(
+        drawerCashEntriesWithCancellations(loadedVisits, monthCancellations, startOfMonth, lastDayOfMonth)
+      );
+      // Same cancellations as the drawer entries, so "Tunai pasien" equals "Tunai Masuk Laci"
+      // and a transfer cancelled this month reduces "Transfer pasien" (F-025 REQ-025-04.2).
+      setMonthPatientReceipts(
+        summarizePatientReceipts(loadedVisits, startOfMonth, lastDayOfMonth, monthCancellations)
+      );
     } catch (err) {
       if (requestId !== cashFlowsRequestRef.current) return;
       console.error('Error fetching cash flows:', err);
@@ -188,6 +202,7 @@ export default function BukuKasPage() {
       // Drop the previous month's movements so they never sit next to this month's Saldo Awal.
       setCashFlows([]);
       setMonthCashEntries([]);
+      setMonthPatientReceipts({ tunai: 0, transfer: 0 });
       setErrorMessage(msg);
       toast.error(msg);
     } finally {
@@ -213,21 +228,15 @@ export default function BukuKasPage() {
 
   const monthCashVisitsTotal = monthCashEntries.reduce((acc, e) => acc + e.amount, 0);
 
-  const otherMasukFlows = cashFlows.filter(
-    (cf) => cf.jenis === 'Masuk' && !isCashHandoverToOwnerOrBank(cf)
-  );
   const operationalExpenseFlows = cashFlows.filter((cf) => isOperationalExpense(cf));
   // Transfer-paid expenses still count toward Pengeluaran Operasional, but the drawer
   // reconciliation only subtracts what physically left the cashier drawer.
   const drawerExpenseFlows = operationalExpenseFlows.filter((cf) => isDrawerCashExpense(cf));
   const depositFlows = cashFlows.filter((cf) => isCashHandoverToOwnerOrBank(cf));
 
-  const otherMasukTotal = otherMasukFlows.reduce(
-    (acc, cf) => acc + (Number(cf.nominal) || 0),
-    0
-  );
-
-  const totalMasuk = monthCashVisitsTotal + otherMasukTotal;
+  // F-026 amends REQ-019-03.4 for display only: the card total includes patient transfers
+  // so it equals the Dashboard Kas Masuk; the drawer reconciliation below stays cash-only.
+  const { total: totalMasuk, ...masukBreakdown } = composeCashReceipts(monthPatientReceipts, cashFlows);
 
   const totalKeluar = operationalExpenseFlows.reduce(
     (acc, cf) => acc + (Number(cf.nominal) || 0),
@@ -246,8 +255,9 @@ export default function BukuKasPage() {
 
   const monthlyMetrics: DrawerReconciliationMetrics = {
     cashVisitsTotal: monthCashVisitsTotal,
-    // A Piutang paid off within the month brings two entries but is still one patient.
-    cashVisitsCount: new Set(monthCashEntries.map((e) => e.visitId)).size,
+    // A Piutang paid off within the month brings two entries but is still one patient, and a
+    // payment cancelled in full (F-025) leaves no patient in the drawer.
+    cashVisitsCount: countDrawerVisits(monthCashEntries),
     cashExpensesTotal: drawerExpenseFlows.reduce((acc, cf) => acc + (Number(cf.nominal) || 0), 0),
     cashExpensesCount: drawerExpenseFlows.length,
     cashDepositsTotal: totalSetorTunai,
@@ -266,7 +276,7 @@ export default function BukuKasPage() {
 
   const dailyMetrics: DrawerReconciliationMetrics = {
     cashVisitsTotal: dailyCashEntries.reduce((acc, e) => acc + e.amount, 0),
-    cashVisitsCount: dailyCashEntries.length,
+    cashVisitsCount: countDrawerVisits(dailyCashEntries),
     cashExpensesTotal: dailyExpenseFlows.reduce(
       (acc, cf) => acc + (Number(cf.nominal) || 0),
       0
@@ -479,6 +489,7 @@ export default function BukuKasPage() {
       {!isDokterAdmin && !errorMessage && (
         <CashFlowSummaryCards
           totalMasuk={totalMasuk}
+          masukBreakdown={masukBreakdown}
           totalKeluar={totalKeluar}
           keluarKlinik={keluarKlinik}
           keluarNonKlinik={keluarNonKlinik}

@@ -149,6 +149,8 @@ try {
 
     const password = secretOf(account.passwordEnv);
     const metadata = { role: account.role, name: account.name, clinic: CLINIC };
+    // F-025: the database reads the role from app_metadata, which users cannot change themselves.
+    const appMetadata = { role: account.role };
     const existing = byEmail.get(key);
 
     if (!existing) {
@@ -157,6 +159,7 @@ try {
         password,
         email_confirm: true,
         user_metadata: metadata,
+        app_metadata: appMetadata,
       });
       if (error) throw new Error(`${account.email}: ${error.message}`);
       console.log(`Dibuat          : ${account.email} (${account.role})`);
@@ -173,6 +176,7 @@ try {
     const { error } = await supabase.auth.admin.updateUserById(existing.id, {
       password,
       user_metadata: metadata,
+      app_metadata: appMetadata,
     });
     if (error) throw new Error(`${account.email}: ${error.message}`);
     console.log(`Sandi diperbarui: ${account.email} (${account.role})`);

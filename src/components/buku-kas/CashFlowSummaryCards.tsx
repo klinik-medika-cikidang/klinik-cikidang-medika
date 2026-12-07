@@ -10,9 +10,14 @@ import {
 } from '@phosphor-icons/react';
 import { formatRupiah, cn } from '@/lib/utils';
 import { ExpenseScopeBreakdown } from '@/components/finance/ExpenseScopeBreakdown';
+import { CashReceiptsBreakdown } from '@/components/finance/CashReceiptsBreakdown';
+import type { CashReceiptsBreakdown as CashReceiptsBreakdownData } from '@/lib/revenue-recap';
 
 export interface CashFlowSummaryCardsProps {
+  /** F-026: equal to the Dashboard Kas Masuk, patient transfers included. */
   totalMasuk: number;
+  /** Split of totalMasuk; the four parts add up to it. */
+  masukBreakdown: Omit<CashReceiptsBreakdownData, 'total'>;
   totalKeluar: number;
   /** F-020 split of totalKeluar. */
   keluarKlinik: number;
@@ -26,6 +31,7 @@ export interface CashFlowSummaryCardsProps {
 
 export function CashFlowSummaryCards({
   totalMasuk,
+  masukBreakdown,
   totalKeluar,
   keluarKlinik,
   keluarNonKlinik,
@@ -38,10 +44,11 @@ export function CashFlowSummaryCards({
   const cards = [
     {
       title: 'Total Penerimaan Kas',
-      subtitle: `Tunai Loket & Kapitasi (${monthName})`,
+      subtitle: `Pasien, Kapitasi & Lainnya (${monthName})`,
       amount: totalMasuk,
       icon: ArrowDownLeft,
       iconBg: 'bg-emerald-50 text-emerald-600 border-emerald-100',
+      receipts: masukBreakdown,
     },
     {
       title: 'Pengeluaran Operasional',
@@ -53,7 +60,7 @@ export function CashFlowSummaryCards({
     },
     {
       title: 'Selisih Kas Bulan Ini',
-      subtitle: 'Penerimaan Kas - Pengeluaran (tanpa transfer pasien)',
+      subtitle: 'Penerimaan Kas - Pengeluaran Operasional',
       amount: saldoBersih,
       icon: Wallet,
       iconBg: 'bg-teal-50 text-teal-600 border-teal-100',
@@ -106,6 +113,9 @@ export function CashFlowSummaryCards({
                   <div className="text-xl sm:text-2xl font-extrabold font-mono tracking-tight text-slate-900 tabular-nums">
                     {formatRupiah(item.amount)}
                   </div>
+                  {'receipts' in item && item.receipts && (
+                    <CashReceiptsBreakdown className="mt-2" breakdown={item.receipts} />
+                  )}
                   {'breakdown' in item && item.breakdown && (
                     <ExpenseScopeBreakdown
                       className="mt-2"

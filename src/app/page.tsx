@@ -64,10 +64,13 @@ import {
   CashLiquidityCard,
   type CashLiquidityData,
 } from '@/components/dashboard/CashLiquidityCard';
-import type { CashFlow } from '@/types/database';
-import { circumcisionActiveSince } from '@/lib/program-status';
-import { cashDateOrFilter, getVisitCashEvents } from '@/lib/cash-date';
+import type { CashFlow, TbcProgram } from '@/types/database';
+import { circumcisionActiveSince, isMangkirTbc } from '@/lib/program-status';
+import { cashDateOrFilter } from '@/lib/cash-date';
+import { periodCashEvents } from '@/lib/payment-cancellation';
+import { loadPaymentCancellations } from '@/lib/payment-cancellation-loader';
 import { loadDrawerOpening } from '@/lib/drawer-opening-loader';
+import { groupRevenueByMonth, patientRevenueEvents, recapMonthKey } from '@/lib/revenue-recap';
 
 export default function DashboardPage() {
   const [selectedPeriod, setSelectedPeriod] = useState<DashboardPeriod>('this_month');
@@ -215,6 +218,12 @@ export default function DashboardPage() {
         visitPage++;
       }
 
+      // F-025: cancelled payments, kept on their payment day and reversed on the cancellation day.
+      const allCancellations = await loadPaymentCancellations(
+        supabase,
+        startDate && endDate ? { start: startDate, end: endDate } : null
+      );
+
       // 3. Fetch cash flows
       let allFlows: any[] = [];
       let flowPage = 0;
@@ -259,23 +268,12 @@ export default function DashboardPage() {
       const postCareData = postCareResult.error ? null : postCareResult.data;
       const recentCircCount = circResult.error ? 0 : circResult.count;
 
-      let mangkirTbc = 0;
-      if (tbcData) {
-        const referenceDate = new Date();
-        tbcData.forEach((t) => {
-          if (t.status_tbc === 'Mangkir') {
-            mangkirTbc++;
-          } else if (t.status_tbc === 'Dalam Pengobatan' && t.tanggal_mulai) {
-            const startD = new Date(t.tanggal_mulai);
-            const monthsPassed =
-              (referenceDate.getFullYear() - startD.getFullYear()) * 12 +
-              (referenceDate.getMonth() - startD.getMonth());
-            if (monthsPassed > (t.bulan_ke || 1)) {
-              mangkirTbc++;
-            }
-          }
-        });
-      }
+      // Same overdue rule as Program Khusus; final outcomes (Gagal, Putus Berobat,
+      // Meninggal, ...) never count.
+      const referenceDate = new Date();
+      const mangkirTbc = (tbcData ?? []).filter((t) =>
+        isMangkirTbc(t as Pick<TbcProgram, 'status_tbc' | 'bulan_ke' | 'tanggal_mulai'>, referenceDate)
+      ).length;
 
       const { todayPostCare, overduePostCare } = countPostCareAlerts(postCareData ?? [], todayStr);
       const recentCircumcision = recentCircCount || 0;
@@ -306,27 +304,28 @@ export default function DashboardPage() {
         (v) => v.status_pembayaran !== 'Batal' && isInPeriod(v.tanggal_periksa)
       ).length;
 
+      // Cash follows the day it was received and the method it was paid with (F-021); a
+      // cancelled payment is reversed on its cancellation day (F-025).
+      periodCashEvents(allVisits, allCancellations).forEach((event) => {
+        const isTransfer = isTransferPayment(event.method);
+        if (!isInPeriod(event.date)) return;
+        const cashMonthKey = event.date.substring(0, 7);
+        if (!dailyFinanceMap[event.date]) {
+          dailyFinanceMap[event.date] = { cashIn: 0, cashOut: 0 };
+        }
+        if (!monthlyFinanceMap[cashMonthKey]) {
+          monthlyFinanceMap[cashMonthKey] = { cashIn: 0, cashOut: 0 };
+        }
+        kasirRev += event.amount;
+        dailyFinanceMap[event.date].cashIn += event.amount;
+        monthlyFinanceMap[cashMonthKey].cashIn += event.amount;
+        if (isTransfer) tfRev += event.amount;
+        else tunaiRev += event.amount;
+        if (event.jenisPasien !== 'BPJS') umumRev += event.amount;
+      });
+
       allVisits.forEach((v) => {
         if (v.status_pembayaran === 'Batal') return;
-
-        // Cash follows the day it was received and the method it was paid with (F-021).
-        getVisitCashEvents(v).forEach((event) => {
-          const isTransfer = isTransferPayment(event.method);
-          if (!isInPeriod(event.date)) return;
-          const cashMonthKey = event.date.substring(0, 7);
-          if (!dailyFinanceMap[event.date]) {
-            dailyFinanceMap[event.date] = { cashIn: 0, cashOut: 0 };
-          }
-          if (!monthlyFinanceMap[cashMonthKey]) {
-            monthlyFinanceMap[cashMonthKey] = { cashIn: 0, cashOut: 0 };
-          }
-          kasirRev += event.amount;
-          dailyFinanceMap[event.date].cashIn += event.amount;
-          monthlyFinanceMap[cashMonthKey].cashIn += event.amount;
-          if (isTransfer) tfRev += event.amount;
-          else tunaiRev += event.amount;
-          if (v.jenis_pasien !== 'BPJS') umumRev += event.amount;
-        });
 
         // Visit counts, morbidity, and villages stay on the examination date.
         if (!isInPeriod(v.tanggal_periksa)) return;
@@ -468,9 +467,21 @@ export default function DashboardPage() {
         };
       });
 
+      // F-026: the 12-month bars split Kas Masuk into Umum, BPJS (kapitasi and extra
+      // charges), and other income, from the same rows and period as cashIn above. The
+      // cancellations are passed too, or a month with a reversal (F-025) would not add up.
+      const revenueByMonth = new Map(
+        groupRevenueByMonth(
+          patientRevenueEvents(allVisits, allCancellations),
+          allFlows,
+          periodBounds ?? undefined
+        ).map((r) => [recapMonthKey(r), r])
+      );
+
       // Format 12-month financial trends
       const formattedMonthlyFinances: MonthlyFinancialPoint[] = last12Months.map((m) => {
         const fin = monthlyFinanceMap[m] || { cashIn: 0, cashOut: 0 };
+        const revenue = revenueByMonth.get(m);
         const [y, mo] = m.split('-');
         const dateObj = new Date(Number(y), Number(mo) - 1, 1);
         const monthLabel = dateObj.toLocaleDateString('id-ID', { month: 'short' });
@@ -480,6 +491,10 @@ export default function DashboardPage() {
           cashIn: fin.cashIn,
           cashOut: fin.cashOut,
           netIncome: fin.cashIn - fin.cashOut,
+          umum: revenue?.umum ?? 0,
+          bpjsKapitasi: revenue?.bpjsKapitasi ?? 0,
+          bpjsTambahan: revenue?.bpjsTambahan ?? 0,
+          lainnya: revenue?.lainnya ?? 0,
         };
       });
 
