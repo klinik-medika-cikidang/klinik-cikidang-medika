@@ -57,7 +57,7 @@ Owner clicks "Batalkan Pembayaran" (MasterPatientTable, owner only)
   -> CancelPaymentModal: getCancellablePayment(visit) lists amounts, reason required
   -> supabase.rpc('cancel_visit_payment', { p_visit_id, p_alasan, p_expected_total })
        SECURITY DEFINER, search_path ''
-       1. auth.uid() present, is_clinic_owner()          else 42501
+       1. auth.uid() present else 28000; is_clinic_owner() else 42501
        2. reason 5..500 chars                            else 22023
        3. SELECT visit FOR UPDATE                        else P0002
        4. status Lunas/Piutang, received > 0             else KC001
@@ -74,7 +74,7 @@ Cash screens
 
 | Path | Change |
 |---|---|
-| `supabase/migrations/20261206_f025_payment_cancellation.sql` | Create: table, visit column, `is_clinic_owner`, `cancel_visit_payment`, grants, owner bootstrap |
+| `supabase/migrations/20261206_f025_payment_cancellation.sql` | Create: table, visit column, `is_clinic_owner`, `cancel_visit_payment`, grants (owner bootstrap is a separate step, section 13) |
 | `src/types/database.ts` | `PaymentCancellation`; `Visit.pembayaran_dibatalkan_pada` |
 | `src/lib/payment-cancellation.ts` (+ test) | Create: cancellable amounts, signed events, drawer merge, counts, filters, validation, error mapping, receipt label |
 | `src/lib/payment-cancellation-loader.ts` | Create: paged loader |
@@ -126,7 +126,7 @@ Invariants:
 - Create: table and indexes, nullable visit column, two functions, grants, select policy.
 - Backfill: none on business data. One-time `auth.users` update copies `user_metadata.role = 'owner'` into `app_metadata.role` where `app_metadata.role` is empty.
 - Destructive operation: no.
-- Idempotent: `IF NOT EXISTS`, `CREATE OR REPLACE`, `DROP POLICY IF EXISTS`; the bootstrap skips accounts that already have an app role.
+- Idempotent: `IF NOT EXISTS`, `CREATE OR REPLACE`, `DROP POLICY IF EXISTS`. The owner bootstrap is not in the migration (section 13).
 - Rollback: drop the function grants or the functions to stop new cancellations; existing rows must stay because reports read them. Rolling back the code without the table is not possible once a cancellation exists.
 - RLS: enabled; `SELECT` for `authenticated`; no insert, update, or delete policy, and those privileges are revoked from `anon` and `authenticated`. Writes happen only inside the definer function.
 - Indexes: `visit_id`, `tanggal_batal`, `tanggal_bayar`, partial `tanggal_pelunasan` for the range `or` filter.
@@ -139,7 +139,8 @@ Success: the inserted `payment_cancellations` row.
 
 | SQLSTATE | Condition | UI message |
 |---|---|---|
-| `42501` | no session or not owner | "Hanya pemilik klinik yang dapat membatalkan pembayaran." |
+| `28000` | no session | "Sesi login tidak ditemukan. Silakan masuk ulang." |
+| `42501` | not owner | "Hanya pemilik klinik yang dapat membatalkan pembayaran." |
 | `22023` | reason length | database message (already Indonesian) |
 | `P0002` | visit not found | "Kunjungan tidak ditemukan." |
 | `KC001` | not Lunas/Piutang or nothing received | "Kunjungan ini tidak memiliki pembayaran yang bisa dibatalkan." |
@@ -214,22 +215,30 @@ Not automated (no local database in this repo): the SQL function itself. Section
 
 ## 13. Rollout
 
-1. Preview the owner bootstrap (read only):
-
-   ```sql
-   SELECT id, email, raw_user_meta_data ->> 'role' AS user_role, raw_app_meta_data ->> 'role' AS app_role
-   FROM auth.users
-   WHERE lower(raw_user_meta_data ->> 'role') = 'owner';
-   ```
-
-   Confirm it lists only the owner accounts.
-2. Apply the migration on staging (SQL Editor). Verify:
+1. Apply the migration on staging (SQL Editor). Verify:
 
    ```sql
    SELECT proname, prosecdef, proconfig FROM pg_proc WHERE proname IN ('cancel_visit_payment', 'is_clinic_owner');
    SELECT grantee, privilege_type FROM information_schema.role_table_grants WHERE table_name = 'payment_cancellations';
    ```
 
+2. Owner bootstrap, a separate one-time step that is not in the migration, because `user_metadata` can be edited by any signed-in user. List the candidates (read only):
+
+   ```sql
+   SELECT id, email, raw_user_meta_data ->> 'role' AS user_role, raw_app_meta_data ->> 'role' AS app_role
+   FROM auth.users
+   ORDER BY email;
+   ```
+
+   The developer confirms which rows are the clinic owners against the account list the clinic gave, then promotes exactly those ids:
+
+   ```sql
+   UPDATE auth.users
+      SET raw_app_meta_data = COALESCE(raw_app_meta_data, '{}'::jsonb) || jsonb_build_object('role', 'owner')
+    WHERE id IN ('<owner-uuid-1>', '<owner-uuid-2>');
+   ```
+
+   The owner signs out and back in so the new token carries the role. Accounts created later by `scripts/seed-auth-users.mjs` get `app_metadata.role` directly.
 3. Staging scenarios with fictitious patients: same-day Tunai cancel then TF repay; cancel on a later day; Piutang paid off by TF then cancelled; `dokter_admin` login sees no action and a direct `rpc` call returns `42501`.
 4. Deploy the code only after the migration is on the target database, because Dashboard, Laporan, Buku Kas, and Loket read the new table.
 5. Production needs explicit approval for both the migration and the bootstrap.

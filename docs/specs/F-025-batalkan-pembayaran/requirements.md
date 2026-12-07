@@ -70,7 +70,7 @@ Runs the daily cashier flow. Must not see or execute "Batalkan Pembayaran". Afte
 ## 6. Preconditions
 
 - PRE-001: The migration `20261206_f025_payment_cancellation.sql` is applied before the code is deployed, because Dashboard, Laporan, Buku Kas, and Loket read the new table.
-- PRE-002: Each owner account carries `app_metadata.role = 'owner'` in Supabase Auth (the migration copies it from the current `user_metadata.role` once).
+- PRE-002: Each owner account carries `app_metadata.role = 'owner'` in Supabase Auth (set once by id after the migration, design section 13; never copied from the user-editable `user_metadata`).
 
 ## 7. Functional Requirements
 

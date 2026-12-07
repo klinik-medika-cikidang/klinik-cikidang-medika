@@ -109,7 +109,7 @@ DECLARE
   v_row public.payment_cancellations%ROWTYPE;
 BEGIN
   IF v_uid IS NULL THEN
-    RAISE EXCEPTION 'Sesi login tidak ditemukan. Silakan masuk ulang.' USING ERRCODE = '42501';
+    RAISE EXCEPTION 'Sesi login tidak ditemukan. Silakan masuk ulang.' USING ERRCODE = '28000';
   END IF;
   IF NOT public.is_clinic_owner() THEN
     RAISE EXCEPTION 'Hanya pemilik klinik yang dapat membatalkan pembayaran.' USING ERRCODE = '42501';
@@ -155,7 +155,7 @@ BEGIN
     ELSE 'Tunai'
   END;
   v_payoff_method := CASE
-    WHEN upper(btrim(COALESCE(v_visit.metode_pelunasan, v_visit.jenis_pembayaran, ''))) IN ('TF', 'TRANSFER') THEN 'TF'
+    WHEN upper(btrim(COALESCE(NULLIF(btrim(v_visit.metode_pelunasan), ''), v_visit.jenis_pembayaran, ''))) IN ('TF', 'TRANSFER') THEN 'TF'
     ELSE 'Tunai'
   END;
 
@@ -214,11 +214,6 @@ REVOKE ALL ON FUNCTION public.cancel_visit_payment(UUID, TEXT, NUMERIC) FROM PUB
 REVOKE ALL ON FUNCTION public.cancel_visit_payment(UUID, TEXT, NUMERIC) FROM anon;
 GRANT EXECUTE ON FUNCTION public.cancel_visit_payment(UUID, TEXT, NUMERIC) TO authenticated;
 
--- One-time bootstrap (PRE-002): accounts whose user_metadata role is owner today get the
--- same role in app_metadata, which is what is_clinic_owner reads. Run the preview query in
--- docs/specs/F-025-batalkan-pembayaran/design.md section 13 first and confirm it lists only
--- the owner accounts. Accounts that already have an app_metadata role are left alone.
-UPDATE auth.users
-   SET raw_app_meta_data = COALESCE(raw_app_meta_data, '{}'::jsonb) || jsonb_build_object('role', 'owner')
- WHERE lower(raw_user_meta_data ->> 'role') = 'owner'
-   AND (raw_app_meta_data ->> 'role') IS NULL;
+-- The owner bootstrap (PRE-002) is deliberately not part of this migration: copying the role
+-- from user_metadata would trust a field any signed-in user can edit. Promote the confirmed
+-- owner accounts by id with the statement in design.md section 13.

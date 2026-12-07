@@ -37,6 +37,7 @@ import {
 import {
   cancellationsCashInRange,
   describePaymentCancellationError,
+  getCancellablePayment,
   paidVisitCancelQueueMessage,
   type PaymentCancellationCashRow,
 } from '@/lib/payment-cancellation';
@@ -594,7 +595,7 @@ function PendaftaranKasirContent() {
 
   const handleOpenCancelModal = (visit: Visit) => {
     if (requiresFullPayoff(visit)) {
-      toast.error(paidVisitCancelQueueMessage(isOwner));
+      toast.error(paidVisitCancelQueueMessage(isOwner, getCancellablePayment(visit) !== null));
       return;
     }
     setVisitToCancel(visit);
@@ -618,7 +619,7 @@ function PendaftaranKasirContent() {
     }
     const current = freshRow as unknown as Visit;
     if (requiresFullPayoff(current)) {
-      const message = paidVisitCancelQueueMessage(isOwner);
+      const message = paidVisitCancelQueueMessage(isOwner, getCancellablePayment(current) !== null);
       toast.error(message);
       await fetchVisits();
       throw new Error(message);

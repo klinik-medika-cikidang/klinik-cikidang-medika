@@ -17,6 +17,7 @@ export const CANCEL_REASON_MIN_LENGTH = 5;
 export const CANCEL_REASON_MAX_LENGTH = 500;
 
 export const NOT_OWNER_MESSAGE = 'Hanya pemilik klinik yang dapat membatalkan pembayaran.';
+export const SESSION_MISSING_MESSAGE = 'Sesi login tidak ditemukan. Silakan masuk ulang.';
 export const NOTHING_TO_CANCEL_MESSAGE = 'Kunjungan ini tidak memiliki pembayaran yang bisa dibatalkan.';
 export const STALE_CANCELLATION_MESSAGE =
   'Data pembayaran kunjungan ini baru saja berubah. Muat ulang antrean lalu coba lagi.';
@@ -24,11 +25,16 @@ export const STALE_CANCELLATION_MESSAGE =
 /**
  * Why Batal Antrean is refused for a visit that holds received money (REQ-025-03.4). The
  * owner is pointed to Batalkan Pembayaran; dokter_admin cannot use it, so is sent to the owner.
+ * A paid visit sent back to Menunggu Kasir has no Batalkan Pembayaran button until it is
+ * settled again (design section 15), so `canCancelPayment` false points the owner to the cashier.
  */
-export function paidVisitCancelQueueMessage(isOwner: boolean): string {
-  return isOwner
+export function paidVisitCancelQueueMessage(isOwner: boolean, canCancelPayment = true): string {
+  if (!isOwner) {
+    return 'Kunjungan ini sudah menerima pembayaran, jadi tidak bisa dibatalkan. Selesaikan sisa tagihannya di kasir, atau minta pemilik klinik membatalkan pembayarannya.';
+  }
+  return canCancelPayment
     ? 'Kunjungan ini sudah menerima pembayaran. Batalkan pembayarannya dulu dengan tombol Batalkan Pembayaran, lalu batalkan antrean.'
-    : 'Kunjungan ini sudah menerima pembayaran, jadi tidak bisa dibatalkan. Selesaikan sisa tagihannya di kasir, atau minta pemilik klinik membatalkan pembayarannya.';
+    : 'Kunjungan ini sudah menerima pembayaran dan sedang menunggu kasir lagi. Selesaikan pembayarannya di kasir dulu, lalu batalkan pembayarannya dengan tombol Batalkan Pembayaran.';
 }
 
 /** Columns the cash rules read from a payment_cancellations row. */
@@ -214,6 +220,8 @@ export function describePaymentCancellationError(err: unknown): string {
   switch (code) {
     case '42501':
       return NOT_OWNER_MESSAGE;
+    case '28000':
+      return SESSION_MISSING_MESSAGE;
     case 'KC001':
       return NOTHING_TO_CANCEL_MESSAGE;
     case 'KC002':

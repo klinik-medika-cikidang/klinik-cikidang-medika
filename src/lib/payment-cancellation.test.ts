@@ -321,6 +321,20 @@ describe('paidVisitCancelQueueMessage', () => {
     expect(paidVisitCancelQueueMessage(false)).toContain('minta pemilik klinik');
     expect(paidVisitCancelQueueMessage(false)).not.toContain('tombol Batalkan Pembayaran');
   });
+
+  it('sends the owner to the cashier first when the paid visit is back at Menunggu Kasir', () => {
+    const message = paidVisitCancelQueueMessage(true, false);
+    expect(message).toContain('Selesaikan pembayarannya di kasir dulu');
+    expect(message).not.toContain('Batalkan pembayarannya dulu');
+  });
+});
+
+describe('describePaymentCancellationError session code', () => {
+  it('shows the session message for 28000 instead of the owner message', () => {
+    expect(describePaymentCancellationError({ code: '28000', message: 'x' })).toBe(
+      'Sesi login tidak ditemukan. Silakan masuk ulang.'
+    );
+  });
 });
 
 describe('receiptStatusLabel', () => {

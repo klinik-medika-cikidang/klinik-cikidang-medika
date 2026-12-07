@@ -817,7 +817,9 @@ export function MasterPatientTable({
                             <button
                               type="button"
                               aria-disabled="true"
-                              onClick={() => toast.error(paidVisitCancelQueueMessage(Boolean(onCancelPayment)))}
+                              onClick={() => toast.error(
+                                  paidVisitCancelQueueMessage(Boolean(onCancelPayment), getCancellablePayment(visit) !== null)
+                                )}
                               className="p-1.5 bg-slate-50 text-slate-400 border border-slate-200 rounded-xl text-[11px] font-bold transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center cursor-not-allowed"
                               title="Tidak bisa dibatalkan karena sudah ada pembayaran"
                               aria-label={`Antrean ${patientName} tidak bisa dibatalkan karena sudah ada pembayaran`}

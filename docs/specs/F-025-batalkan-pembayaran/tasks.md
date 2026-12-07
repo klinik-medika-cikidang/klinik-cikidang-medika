@@ -29,7 +29,7 @@ TASK-001 -> TASK-002 -> TASK-003 -> TASK-004 -> TASK-005 -> TASK-006
 
 ### [x] TASK-001 — Migration and types
 
-Objective: append-only `payment_cancellations`, `visits.pembayaran_dibatalkan_pada`, `is_clinic_owner()`, `cancel_visit_payment()`, grants, owner bootstrap.
+Objective: append-only `payment_cancellations`, `visits.pembayaran_dibatalkan_pada`, `is_clinic_owner()`, `cancel_visit_payment()`, grants. Owner bootstrap is a separate one-time statement by id (design section 13).
 
 - Requirements: REQ-025-02.1 to 02.6, BR-001, BR-004, INV-025-2
 - Design: sections 5, 6, 7, 11
@@ -66,7 +66,7 @@ Objective: every cash figure includes cancellations with the same helpers.
 
 ### [ ] TASK-005 — Staging verification
 
-- Run the bootstrap preview query, apply the migration on staging, run the verification queries (design section 13).
+- Apply the migration on staging, run the owner preview and the by-id bootstrap, run the verification queries (design section 13).
 - Scenarios with fictitious patients: same-day Tunai cancel and TF repay; later-day cancel (earlier day's Buku Kas per date unchanged); Piutang paid off by TF then cancelled; Free 100% and Batal Antrean after a cancel; `dokter_admin` sees no action and a direct `rpc('cancel_visit_payment')` returns `42501`.
 - Compare Dashboard, Laporan, Excel, and Buku Kas for the cancellation day and the original day.
 - Responsive and keyboard check of the action and modal at 360, 768, 1024 px.
