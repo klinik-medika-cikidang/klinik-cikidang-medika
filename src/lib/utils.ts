@@ -175,6 +175,49 @@ export interface MonthlyExpenseRecap {
   total: number;
 }
 
+export interface RecapMonth {
+  year: number;
+  month: number;
+  /** `YYYY-MM`, the first seven characters of a stored date. */
+  key: string;
+}
+
+/**
+ * Calendar months a monthly recap lists (F-020, F-026). With a usable range every month
+ * of the range is listed; otherwise the months span the first to the last data month.
+ * Months are read from `YYYY-MM-DD` text, which is already the WIB calendar date, so the
+ * result never depends on the device time zone.
+ */
+export function listRecapMonths(
+  dataMonthKeys: Iterable<string>,
+  range?: { start?: string | null; end?: string | null }
+): RecapMonth[] {
+  const dataMonths = [...dataMonthKeys].sort();
+  // A half-typed date ("0002-10-01") must not expand into thousands of empty months.
+  const isUsableDate = (value?: string | null) => Boolean(value && /^(19|20)\d{2}-\d{2}/.test(value));
+  const useRange = isUsableDate(range?.start) && isUsableDate(range?.end);
+  let first = useRange ? range!.start!.slice(0, 7) : dataMonths[0];
+  const last = useRange ? range!.end!.slice(0, 7) : dataMonths[dataMonths.length - 1];
+  if (!first || !last || first > last) return [];
+  const [ly, lm] = last.split('-').map(Number);
+  const earliest = new Date(ly, lm - MAX_RECAP_MONTHS, 1);
+  const earliestKey = `${earliest.getFullYear()}-${String(earliest.getMonth() + 1).padStart(2, '0')}`;
+  if (first < earliestKey) first = earliestKey;
+
+  const months: RecapMonth[] = [];
+  let [year, month] = first.split('-').map(Number);
+  const [lastYear, lastMonth] = last.split('-').map(Number);
+  while (year < lastYear || (year === lastYear && month <= lastMonth)) {
+    months.push({ year, month, key: `${year}-${String(month).padStart(2, '0')}` });
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+  }
+  return months;
+}
+
 /**
  * One row per calendar month, like the ANALISA pivot of the clinic sheet. Months
  * without expenses inside the range are kept as zero rows. Without a full range the
@@ -196,32 +239,10 @@ export function groupExpensesByMonth(
     totals.set(key, bucket);
   }
 
-  const dataMonths = [...totals.keys()].sort();
-  // A half-typed date ("0002-10-01") must not expand into thousands of empty months.
-  const isUsableDate = (value?: string | null) => Boolean(value && /^(19|20)\d{2}-\d{2}/.test(value));
-  const useRange = isUsableDate(range?.start) && isUsableDate(range?.end);
-  let first = useRange ? range!.start!.slice(0, 7) : dataMonths[0];
-  const last = useRange ? range!.end!.slice(0, 7) : dataMonths[dataMonths.length - 1];
-  if (!first || !last || first > last) return [];
-  const [ly, lm] = last.split('-').map(Number);
-  const earliest = new Date(ly, lm - MAX_RECAP_MONTHS, 1);
-  const earliestKey = `${earliest.getFullYear()}-${String(earliest.getMonth() + 1).padStart(2, '0')}`;
-  if (first < earliestKey) first = earliestKey;
-
-  const rows: MonthlyExpenseRecap[] = [];
-  let [year, month] = first.split('-').map(Number);
-  const [lastYear, lastMonth] = last.split('-').map(Number);
-  while (year < lastYear || (year === lastYear && month <= lastMonth)) {
-    const key = `${year}-${String(month).padStart(2, '0')}`;
+  return listRecapMonths(totals.keys(), range).map(({ year, month, key }) => {
     const bucket = totals.get(key) || { klinik: 0, nonKlinik: 0 };
-    rows.push({ year, month, ...bucket, total: bucket.klinik + bucket.nonKlinik });
-    month += 1;
-    if (month > 12) {
-      month = 1;
-      year += 1;
-    }
-  }
-  return rows;
+    return { year, month, ...bucket, total: bucket.klinik + bucket.nonKlinik };
+  });
 }
 
 // An expense paid by transfer is still a clinic cost, but it does not take money

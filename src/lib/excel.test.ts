@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import * as XLSX from 'xlsx';
 import { visitCashInRange } from './cash-date';
 import { cancellationsCashInRange } from './payment-cancellation';
 import {
@@ -8,6 +9,9 @@ import {
   cashReceiptSheetData,
   FULL_WORKBOOK_SHEET_NAMES,
   type CashReceiptCancellationSource,
+  REVENUE_RECAP_HEADERS,
+  REVENUE_RECAP_SHEET_NAME,
+  type CashFlowExportRow,
   type CashReceiptSource,
 } from './excel';
 
@@ -133,11 +137,60 @@ describe('workbook sheets', () => {
   it('full workbook writes exactly the sheets the button announces', () => {
     const wb = buildFullClinicWorkbook({ visits: [], receipts: [], flows: [], morbidity: [] });
     expect(wb.SheetNames).toEqual([...FULL_WORKBOOK_SHEET_NAMES]);
-    expect(FULL_WORKBOOK_SHEET_NAMES).toHaveLength(5);
+    expect(FULL_WORKBOOK_SHEET_NAMES).toHaveLength(6);
   });
 
   it('visit tab workbook carries the bills sheet and the cash receipt sheet', () => {
     const wb = buildVisitsWorkbook([], [], undefined);
     expect(wb.SheetNames).toEqual(['Rekap Kunjungan', 'Penerimaan Kasir']);
+  });
+});
+
+describe('Rekap Pendapatan sheet', () => {
+  const range = { start: '2026-10-01', end: '2026-11-30' };
+  const bpjsVisit: CashReceiptSource = {
+    ...base,
+    jenis_pasien: 'BPJS',
+    no_rm: 'RM-6',
+    nama_pasien: 'F',
+    tanggal_periksa: '2026-11-05',
+    biaya_periksa: 50000,
+    pendapatan_lain: 25000,
+    status_pembayaran: 'Lunas',
+  };
+  const flows: CashFlowExportRow[] = [
+    { tanggal: '2026-10-31', jenis: 'Masuk', kategori: 'Kapitasi BPJS', nominal: 3000000, keterangan: '-' },
+    { tanggal: '2026-11-02', jenis: 'Masuk', kategori: 'Setor Tunai', nominal: 900000, keterangan: '-' },
+    { tanggal: '2026-11-03', jenis: 'Masuk', kategori: 'Pemasukan Lain', nominal: 10000, keterangan: '-' },
+  ];
+
+  const sheetRows = () => {
+    const receipts = buildCashReceiptRows([...visits, bpjsVisit], range.start, range.end);
+    const wb = buildFullClinicWorkbook({ visits: [], receipts, flows, morbidity: [], dateRange: range });
+    return XLSX.utils.sheet_to_json<(string | number)[]>(wb.Sheets[REVENUE_RECAP_SHEET_NAME], { header: 1 });
+  };
+
+  it('lists Umum and BPJS (kapitasi plus extra charges) per month by payment date', () => {
+    const rows = sheetRows();
+    const headerIdx = rows.findIndex((r) => r[0] === 'Tahun');
+    expect(rows[headerIdx]).toEqual([...REVENUE_RECAP_HEADERS]);
+    expect(rows.slice(headerIdx + 1)).toEqual([
+      [2026, 'Oktober', 420000, 3000000, 0, 3000000, 3420000],
+      [2026, 'November', 150000, 0, 25000, 25000, 175000],
+      ['Total Periode', '', 570000, 3000000, 25000, 3025000, 3595000],
+    ]);
+  });
+
+  it('keeps zero rows for months without money', () => {
+    const wb = buildFullClinicWorkbook({
+      visits: [],
+      receipts: [],
+      flows: [],
+      morbidity: [],
+      dateRange: { start: '2026-09-01', end: '2026-09-30' },
+    });
+    const rows = XLSX.utils.sheet_to_json<(string | number)[]>(wb.Sheets[REVENUE_RECAP_SHEET_NAME], { header: 1 });
+    expect(rows[rows.length - 2]).toEqual([2026, 'September', 0, 0, 0, 0, 0]);
+    expect(rows[rows.length - 1]).toEqual(['Total Periode', '', 0, 0, 0, 0, 0]);
   });
 });

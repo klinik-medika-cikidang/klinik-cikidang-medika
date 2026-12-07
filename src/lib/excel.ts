@@ -3,6 +3,12 @@ import { MONTH_NAMES_ID } from '@/constants/clinic';
 import { formatLocalDateToYMD, groupExpensesByMonth, isTransferPayment } from './utils';
 import { getVisitCashEvents, type CashDateVisit } from './cash-date';
 import { cancellationCashEvents, type PaymentCancellationCashRow } from './payment-cancellation';
+import {
+  groupRevenueByMonth,
+  receiptRowsToRevenueEvents,
+  summarizeRevenueRecap,
+  type MonthlyRevenueRecap,
+} from './revenue-recap';
 
 // toISOString() is UTC, so a file downloaded before 07:00 WIB was named after the
 // previous day.
@@ -76,12 +82,14 @@ export interface CashReceiptCancellationSource extends PaymentCancellationCashRo
 
 export const VISIT_SHEET_NAME = 'Rekap Kunjungan';
 export const CASH_RECEIPT_SHEET_NAME = 'Penerimaan Kasir';
+export const REVENUE_RECAP_SHEET_NAME = 'Rekap Pendapatan';
 
 export const FULL_WORKBOOK_SHEET_NAMES = [
   VISIT_SHEET_NAME,
   CASH_RECEIPT_SHEET_NAME,
   'Morbiditas ICD-10',
   'Arus Kas Operasional',
+  REVENUE_RECAP_SHEET_NAME,
   'Rekap Pengeluaran',
 ] as const;
 
@@ -158,6 +166,34 @@ export function cashReceiptSheetData(
       r.keterangan ?? '',
     ]),
     ['Total Penerimaan', '', '', '', '', '', total],
+  ];
+}
+
+export const REVENUE_RECAP_HEADERS = [
+  'Tahun',
+  'Bulan',
+  'Pendapatan Pasien Umum (Rp)',
+  'Kapitasi BPJS (Rp)',
+  'Biaya Tambahan Pasien BPJS (Rp)',
+  'Pendapatan BPJS (Rp)',
+  'Total (Rp)',
+] as const;
+
+/** F-026: the same rows and columns as the Laporan "Rekap Pendapatan Bulanan" table. */
+export function revenueRecapSheetData(
+  rows: MonthlyRevenueRecap[],
+  dateRange?: DateRange
+): (string | number)[][] {
+  const totals = summarizeRevenueRecap(rows);
+  return [
+    ...createMetadataHeader('REKAP PENDAPATAN PASIEN UMUM DAN BPJS PER BULAN', dateRange),
+    [
+      'Pendapatan BPJS = Kapitasi BPJS + biaya tambahan yang dibayar pasien BPJS. Uang pasien dihitung pada tanggal bayar. Pemasukan lain dan setoran tidak termasuk.',
+    ],
+    [],
+    [...REVENUE_RECAP_HEADERS],
+    ...rows.map((r) => [r.year, MONTH_NAMES_ID[r.month - 1], r.umum, r.bpjsKapitasi, r.bpjsTambahan, r.bpjs, r.total]),
+    ['Total Periode', '', totals.umum, totals.bpjsKapitasi, totals.bpjsTambahan, totals.bpjs, totals.total],
   ];
 }
 
@@ -388,10 +424,15 @@ export function buildFullClinicWorkbook(params: {
   wsFlows['!cols'] = calculateColumnWidths(flowSheetData);
   XLSX.utils.book_append_sheet(wb, wsFlows, 'Arus Kas Operasional');
 
-  // F-020: same columns as the PENGELUARAN TOTAL pivot in the clinic sheet.
   const isIsoDate = (value?: string) => Boolean(value && /^\d{4}-\d{2}-\d{2}$/.test(value));
   const recapRange =
     isIsoDate(params.dateRange?.start) && isIsoDate(params.dateRange?.end) ? params.dateRange : undefined;
+
+  // F-026: built from the same receipts and flows as the Laporan recap table.
+  const revenueRows = groupRevenueByMonth(receiptRowsToRevenueEvents(params.receipts), params.flows, recapRange);
+  appendSheet(wb, revenueRecapSheetData(revenueRows, params.dateRange), REVENUE_RECAP_SHEET_NAME);
+
+  // F-020: same columns as the PENGELUARAN TOTAL pivot in the clinic sheet.
   const recapRows = groupExpensesByMonth(params.flows, recapRange).map((r) => [
     r.year,
     MONTH_NAMES_ID[r.month - 1],

@@ -40,6 +40,7 @@ import { ReportFilterBar } from '@/components/laporan/ReportFilterBar';
 import { ReportPreviewTable } from '@/components/laporan/ReportPreviewTable';
 import { ReportKpis } from '@/components/laporan/ReportKpis';
 import { ExpenseRecapTable } from '@/components/laporan/ExpenseRecapTable';
+import { RevenueRecapTable } from '@/components/laporan/RevenueRecapTable';
 import { ReferralCommissionPanel } from '@/components/laporan/ReferralCommissionPanel';
 import { BidanReferralPanel } from '@/components/laporan/BidanReferralPanel';
 import { PuskesmasReportPanel } from '@/components/laporan/PuskesmasReportPanel';
@@ -56,6 +57,7 @@ import {
   type PaymentCancellationCashRow,
 } from '@/lib/payment-cancellation';
 import { loadPaymentCancellations } from '@/lib/payment-cancellation-loader';
+import { groupRevenueByMonth, receiptRowsToRevenueEvents } from '@/lib/revenue-recap';
 
 type ReportCancellationRow = PaymentCancellationCashRow & {
   visit: {
@@ -429,6 +431,18 @@ export default function LaporanPage() {
     [cashFlowData, startDate, endDate]
   );
 
+  // F-026: built from the same receipts and flows the full workbook receives, so the
+  // table and the "Rekap Pendapatan" sheet show the same rows.
+  const revenueRecapRows = useMemo(
+    () =>
+      groupRevenueByMonth(receiptRowsToRevenueEvents(cashReceipts), cashFlowData, {
+        start: startDate,
+        end: endDate,
+      }),
+    [cashReceipts, cashFlowData, startDate, endDate]
+  );
+  const hasPatientFilter = jenisPasien !== 'Semua' || kategoriProgram !== 'Semua' || dokterId !== 'Semua';
+
   return (
     <div className="space-y-6 min-w-0 w-full pb-10">
       {/* 1. Master Report Header & Integrated Action Ribbon */}
@@ -543,7 +557,10 @@ export default function LaporanPage() {
 
       {/* 5. Consolidated Preview Table, Referral Commission, Bidan, or Puskesmas View */}
       {!isDokterAdmin && activeTab === 'buku_kas' && (
-        <ExpenseRecapTable rows={expenseRecapRows} isLoading={isLoading} />
+        <>
+          <RevenueRecapTable rows={revenueRecapRows} hasPatientFilter={hasPatientFilter} isLoading={isLoading} />
+          <ExpenseRecapTable rows={expenseRecapRows} isLoading={isLoading} />
+        </>
       )}
 
       {activeTab === 'komisi' ? (
