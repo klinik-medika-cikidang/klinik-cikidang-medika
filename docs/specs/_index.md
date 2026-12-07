@@ -38,6 +38,9 @@ Mutable execution status, active task, blockers, and commits belong in `docs/con
 | `F-022` | Tampilan Pasien Aktif pada Program Khusus (berbayar) | `docs/specs/F-022-program-khusus-tampilan-aktif/` | P2 | draft | Change Request |
 | `F-023` | Saldo Awal Laci Kasir (berbayar) | `docs/specs/F-023-saldo-awal-laci-kasir/` | P2 | draft | Change Request |
 | `F-024` | Isian UK dan TP pada Register ANC | `docs/specs/F-024-isian-uk-tp-anc/` | P2 | draft | Change Request |
+| `F-025` | Batalkan Pembayaran, khusus Owner (CR-05, berbayar) | `docs/specs/F-025-batalkan-pembayaran/` | P1 | implemented | Change Request |
+| `F-026` | Rekap Pendapatan Bulanan Umum dan BPJS (CR-06) | `docs/specs/F-026-rekap-pendapatan-bulanan/` | P2 | implemented | Change Request |
+| `F-027` | Kartu Kontrol TBC Fleksibel (CR-07, berbayar) | `docs/specs/F-027-kartu-tbc-fleksibel/` | P2 | implemented | Change Request |
 
 ## Lifecycle gate meaning
 
