@@ -479,12 +479,14 @@ export default function DashboardPage() {
       });
 
       // F-026: the 12-month bars split Kas Masuk into Umum, BPJS (kapitasi and extra
-      // charges), and other income, from the same rows and period as cashIn above.
+      // charges), and other income, from the same rows and period as cashIn above. The
+      // cancellations are passed too, or a month with a reversal (F-025) would not add up.
       const revenueByMonth = new Map(
-        groupRevenueByMonth(patientRevenueEvents(allVisits), allFlows, periodBounds ?? undefined).map((r) => [
-          recapMonthKey(r),
-          r,
-        ])
+        groupRevenueByMonth(
+          patientRevenueEvents(allVisits, allCancellations),
+          allFlows,
+          periodBounds ?? undefined
+        ).map((r) => [recapMonthKey(r), r])
       );
 
       // Format 12-month financial trends

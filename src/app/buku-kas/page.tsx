@@ -189,7 +189,11 @@ export default function BukuKasPage() {
       setMonthCashEntries(
         drawerCashEntriesWithCancellations(loadedVisits, monthCancellations, startOfMonth, lastDayOfMonth)
       );
-      setMonthPatientReceipts(summarizePatientReceipts(loadedVisits, startOfMonth, lastDayOfMonth));
+      // Same cancellations as the drawer entries, so "Tunai pasien" equals "Tunai Masuk Laci"
+      // and a transfer cancelled this month reduces "Transfer pasien" (F-025 REQ-025-04.2).
+      setMonthPatientReceipts(
+        summarizePatientReceipts(loadedVisits, startOfMonth, lastDayOfMonth, monthCancellations)
+      );
     } catch (err) {
       if (requestId !== cashFlowsRequestRef.current) return;
       console.error('Error fetching cash flows:', err);

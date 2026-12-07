@@ -12,6 +12,12 @@ import {
 } from './revenue-recap';
 import { drawerCashEntries } from './cash-date';
 import { buildCashReceiptRows } from './excel';
+import {
+  drawerCashEntriesWithCancellations,
+  periodCashEvents,
+  type PaymentCancellationCashRow,
+} from './payment-cancellation';
+import { isCashHandoverToOwnerOrBank, isTransferPayment } from './utils';
 
 const umumLunas = {
   id: 'u1',
@@ -264,5 +270,136 @@ describe('recapMonthKey', () => {
   it('pads the month like a stored date prefix', () => {
     expect(recapMonthKey({ year: 2026, month: 3 })).toBe('2026-03');
     expect(recapMonthKey({ year: 2026, month: 11 })).toBe('2026-11');
+  });
+});
+
+// F-025 x F-026: a cancelled payment keeps its receipt on the payment day and is reversed on
+// tanggal_batal with the same method, so the recap and the Buku Kas card must net it out.
+describe('cancelled payments (F-025) in the revenue recap and the Buku Kas card', () => {
+  const cancellation = (row: Partial<PaymentCancellationCashRow>): PaymentCancellationCashRow => ({
+    visit_id: 'c',
+    tanggal_batal: '2026-11-03',
+    jenis_pasien: 'UMUM',
+    tanggal_bayar: '2026-10-20',
+    metode_bayar: 'Tunai',
+    nominal_bayar: 200000,
+    tanggal_pelunasan: null,
+    metode_pelunasan: null,
+    nominal_pelunasan: null,
+    ...row,
+  });
+
+  // Umum, paid Tunai in October, cancelled in November.
+  const umumCancelledLater = cancellation({ visit_id: 'c1' });
+  // BPJS extra charge paid and cancelled inside November.
+  const bpjsCancelledSameMonth = cancellation({
+    visit_id: 'c2',
+    jenis_pasien: 'BPJS',
+    tanggal_bayar: '2026-11-05',
+    nominal_bayar: 25000,
+    tanggal_batal: '2026-11-20',
+  });
+  // Recorded as Transfer in October by mistake, cancelled in November and taken again in cash.
+  const transferCancelled = cancellation({
+    visit_id: 'c3',
+    tanggal_bayar: '2026-10-28',
+    metode_bayar: 'TF',
+    nominal_bayar: 100000,
+    tanggal_batal: '2026-11-12',
+  });
+  const repaidInCash = {
+    id: 'c3',
+    tanggal_periksa: '2026-10-28',
+    tanggal_bayar: '2026-11-12',
+    jenis_pasien: 'UMUM',
+    biaya_periksa: 100000,
+    pendapatan_lain: 0,
+    status_pembayaran: 'Lunas',
+    jenis_pembayaran: 'Tunai',
+  };
+  const range = { start: '2026-10-01', end: '2026-11-30' };
+  const nov = { start: '2026-11-01', end: '2026-11-30' };
+
+  it('counts a payment in its own month and subtracts it in the month it was cancelled', () => {
+    const [oct, november] = groupRevenueByMonth(patientRevenueEvents([], [umumCancelledLater]), [], range);
+    expect(oct).toMatchObject({ umum: 200000, bpjsTambahan: 0, total: 200000 });
+    expect(november).toMatchObject({ umum: -200000, bpjsTambahan: 0, total: -200000 });
+    expect(summarizeRevenueRecap([oct, november]).total).toBe(0);
+  });
+
+  it('nets a cancellation inside the same month to zero, on the BPJS side for a BPJS visit', () => {
+    const rows = groupRevenueByMonth(patientRevenueEvents([], [bpjsCancelledSameMonth]), [], nov);
+    expect(rows).toEqual([
+      { year: 2026, month: 11, umum: 0, bpjsKapitasi: 0, bpjsTambahan: 0, bpjs: 0, total: 0, lainnya: 0 },
+    ]);
+  });
+
+  it('gives the Excel receipt rows the same recap as the visits and cancellations', () => {
+    const cancellations = [umumCancelledLater, bpjsCancelledSameMonth, transferCancelled];
+    const allVisits = [...visits, repaidInCash];
+    const receipts = buildCashReceiptRows(
+      allVisits.map((v) => ({ ...v, no_rm: '-', nama_pasien: '-' })),
+      range.start,
+      range.end,
+      cancellations.map((c) => ({ ...c, tanggal_periksa: '-', no_rm: '-', nama_pasien: '-' }))
+    );
+    const fromReceipts = groupRevenueByMonth(receiptRowsToRevenueEvents(receipts), flows, range);
+    const fromVisits = groupRevenueByMonth(patientRevenueEvents(allVisits, cancellations), flows, range);
+    expect(fromReceipts).toEqual(fromVisits);
+  });
+
+  it('takes a cancelled transfer out of Transfer pasien and leaves Tunai pasien alone', () => {
+    const withoutRepay = summarizePatientReceipts([], nov.start, nov.end, [transferCancelled]);
+    expect(withoutRepay).toEqual({ tunai: 0, transfer: -100000 });
+
+    const repaid = summarizePatientReceipts([repaidInCash], nov.start, nov.end, [transferCancelled]);
+    expect(repaid).toEqual({ tunai: 100000, transfer: -100000 });
+  });
+
+  it('takes a cancelled cash payment out of Tunai pasien, equal to Tunai Masuk Laci', () => {
+    const cancellations = [umumCancelledLater, bpjsCancelledSameMonth, transferCancelled];
+    const allVisits = [...visits, repaidInCash];
+    const result = summarizePatientReceipts(allVisits, nov.start, nov.end, cancellations);
+    const drawer = drawerCashEntriesWithCancellations(allVisits, cancellations, nov.start, nov.end).reduce(
+      (sum, e) => sum + e.amount,
+      0
+    );
+    // 145000 from the base visits + 100000 repaid in cash - 200000 cancelled; the BPJS charge nets to zero.
+    expect(result).toEqual({ tunai: 45000, transfer: 0 });
+    expect(result.tunai).toBe(drawer);
+  });
+
+  it('keeps the Buku Kas card total equal to the Dashboard Kas Masuk for the same month', () => {
+    const cancellations = [umumCancelledLater, bpjsCancelledSameMonth, transferCancelled];
+    const allVisits = [...visits, repaidInCash];
+    const monthFlows = flows.filter((f) => f.tanggal >= nov.start && f.tanggal <= nov.end);
+
+    // Mirrors fetchDashboardData in src/app/page.tsx: cash events (visits plus cancellations)
+    // inside the period, then kapitasi and other incoming flows, handovers excluded.
+    let dashboardKasMasuk = 0;
+    let dashboardTunai = 0;
+    let dashboardTransfer = 0;
+    for (const e of periodCashEvents(allVisits, cancellations)) {
+      if (e.date < nov.start || e.date > nov.end) continue;
+      dashboardKasMasuk += e.amount;
+      if (isTransferPayment(e.method)) dashboardTransfer += e.amount;
+      else dashboardTunai += e.amount;
+    }
+    for (const f of monthFlows) {
+      if (isCashHandoverToOwnerOrBank(f)) continue;
+      if (f.jenis === 'Masuk') dashboardKasMasuk += f.nominal;
+    }
+
+    const card = composeCashReceipts(
+      summarizePatientReceipts(allVisits, nov.start, nov.end, cancellations),
+      monthFlows
+    );
+    expect(card.total).toBe(dashboardKasMasuk);
+    expect(card.tunai).toBe(dashboardTunai);
+    expect(card.transfer).toBe(dashboardTransfer);
+
+    // The Dashboard 12-month bars for the same month add up to the same Kas Masuk (AC-004.1).
+    const [recap] = groupRevenueByMonth(patientRevenueEvents(allVisits, cancellations), monthFlows, nov);
+    expect(recap.umum + recap.bpjsKapitasi + recap.bpjsTambahan + recap.lainnya).toBe(dashboardKasMasuk);
   });
 });

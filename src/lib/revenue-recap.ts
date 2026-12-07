@@ -1,4 +1,9 @@
-import { drawerCashEntries, getVisitCashEvents, type CashDateVisit } from './cash-date';
+import { getVisitCashEvents, type CashDateVisit } from './cash-date';
+import {
+  cancellationCashEvents,
+  drawerCashEntriesWithCancellations,
+  type PaymentCancellationCashRow,
+} from './payment-cancellation';
 import { isCashHandoverToOwnerOrBank, isTransferPayment, listRecapMonths } from './utils';
 
 // F-026: one monthly revenue definition for Laporan, the Excel workbook, and the Dashboard
@@ -57,12 +62,25 @@ const isBpjs = (jenisPasien?: string | null) => jenisPasien === 'BPJS';
 const inRange = (date: string, range?: DateRange) =>
   (!range?.start || date >= range.start) && (!range?.end || date <= range.end);
 
-/** Every amount of money the visits brought in, per day received (F-021 cash events). */
-export function patientRevenueEvents(visits: CashDateVisit[]): PatientRevenueEvent[] {
+/**
+ * Every amount of money the visits brought in, per day received (F-021 cash events). A
+ * cancelled payment (F-025) adds its original receipt on the payment day and a negative
+ * event on tanggal_batal, both under the patient type copied from the visit, so the month
+ * of the cancellation loses the money on the same Umum or BPJS side it was counted on.
+ */
+export function patientRevenueEvents(
+  visits: CashDateVisit[],
+  cancellations: PaymentCancellationCashRow[] = []
+): PatientRevenueEvent[] {
   const events: PatientRevenueEvent[] = [];
   for (const v of visits) {
     for (const e of getVisitCashEvents(v)) {
       events.push({ date: e.date, amount: e.amount, jenis_pasien: v.jenis_pasien ?? null, method: e.method });
+    }
+  }
+  for (const c of cancellations) {
+    for (const e of cancellationCashEvents(c)) {
+      events.push({ date: e.date, amount: e.amount, jenis_pasien: c.jenis_pasien ?? null, method: e.method });
     }
   }
   return events;
@@ -155,19 +173,27 @@ export interface PatientReceipts {
   transfer: number;
 }
 
-/** Patient money received inside [start, end], split by where it landed. */
+/**
+ * Patient money received inside [start, end], split by where it landed, net of the
+ * cancellations (F-025): a Tunai reversal lowers tunai, a Transfer reversal lowers transfer.
+ * Pass the same cancellation rows as the drawer entries so tunai stays equal to them.
+ */
 export function summarizePatientReceipts(
   visits: (CashDateVisit & { id: string })[],
   start: string,
-  end: string
+  end: string,
+  cancellations: PaymentCancellationCashRow[] = []
 ): PatientReceipts {
-  const tunai = drawerCashEntries(visits, start, end).reduce((sum, e) => sum + e.amount, 0);
+  const tunai = drawerCashEntriesWithCancellations(visits, cancellations, start, end).reduce(
+    (sum, e) => sum + e.amount,
+    0
+  );
   let transfer = 0;
-  for (const v of visits) {
-    for (const e of getVisitCashEvents(v)) {
-      if (isTransferPayment(e.method) && e.date >= start && e.date <= end) transfer += e.amount;
-    }
-  }
+  const addTransfer = (e: { date: string; amount: number; method?: string | null }) => {
+    if (isTransferPayment(e.method) && e.date >= start && e.date <= end) transfer += e.amount;
+  };
+  for (const v of visits) getVisitCashEvents(v).forEach(addTransfer);
+  for (const c of cancellations) cancellationCashEvents(c).forEach(addTransfer);
   return { tunai, transfer };
 }
 

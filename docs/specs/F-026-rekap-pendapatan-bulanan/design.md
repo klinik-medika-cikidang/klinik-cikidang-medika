@@ -43,7 +43,7 @@ Patterns to preserve:
 
 Constraints:
 
-- F-025 (cancel payment) is changing cash logic in `cash-date.ts`, `buku-kas/page.tsx`, and `page.tsx` in parallel. F-026 edits to those pages are display wiring only; new logic lives in `revenue-recap.ts`, which builds on `getVisitCashEvents` and `drawerCashEntries`, so an F-025 change to those functions flows through.
+- F-025 (cancel payment) was built in parallel. It left `cash-date.ts` unchanged and added its cash rules in `payment-cancellation.ts`, so the recap takes the cancellation rows as an extra input (section 17).
 
 Invariants that implementation must preserve:
 
@@ -195,3 +195,16 @@ Rejected: the card row would read Penerimaan - Pengeluaran ≠ Selisih, which is
 - Technical owner: Developer
 - Status: draft, implemented on `feature/F-026-rekap-pendapatan-bulanan`
 - Conditions: staging comparison and viewport check before release
+
+## 17. Merge / Integration with F-025 (Batalkan Pembayaran)
+
+A cancelled payment is counted with the F-025 cash rule (F-025 design section 8): its original receipt stays on the payment day and method, and the same amount comes off on `tanggal_batal` with the same method. Each cancellation row carries `jenis_pasien` copied from the visit, so the reversal lands on the same side (Umum or Biaya tambahan BPJS) as the receipt it reverses. The reset visit itself carries no cash, so nothing is counted twice.
+
+- Recap rows: `patientRevenueEvents(visits, cancellations)` adds the signed events of each cancellation (`cancellationCashEvents`). A payment cancelled in a later month leaves a negative amount in that month; one cancelled inside the same month nets to zero. Months before the cancellation keep their figures (REQ-025-04.4).
+- Laporan table and Excel "Rekap Pendapatan": built from the "Penerimaan Kasir" receipt rows, which already hold the F-025 positive and negative rows (`buildCashReceiptRows(..., cancellations)`, "Keterangan" column), so both net out cancellations with the same jenis pasien, kategori, and dokter filters as the KPI.
+- Dashboard 12-month chart: `patientRevenueEvents(allVisits, allCancellations)`, the same rows as the Kas Masuk line (`periodCashEvents`), so the stacked series still add up to Kas Masuk (AC-004.1).
+- Buku Kas card: `summarizePatientReceipts(visits, start, end, cancellations)`. Tunai pasien is the sum of `drawerCashEntriesWithCancellations`, the same entries as "Tunai Masuk Laci" (AC-005.3); Transfer pasien adds the Transfer receipts and reversals of the cancellations. A cancelled Transfer lowers Transfer pasien and never the drawer (REQ-025-04.2). The card total equals the Dashboard Kas Masuk for the same month (AC-005.1).
+
+Without this wiring, Laporan and the Excel sheet were already right (they read the receipt rows), but the Dashboard chart and the Buku Kas card read visits only. Because the visit is reset, a cancelled payment vanished from its payment month and was never subtracted on the cancellation day, so the chart bars stopped adding up to Kas Masuk and "Tunai pasien" drifted from "Tunai Masuk Laci". Nothing was subtracted twice: F-025 had folded cancellations into the drawer entries and the Dashboard Kas Masuk only, and the card now reuses those drawer entries instead of adding its own reversal.
+
+Tests: `revenue-recap.test.ts` ("cancelled payments (F-025) ...") and `excel.test.ts` ("Rekap Pendapatan sheet").

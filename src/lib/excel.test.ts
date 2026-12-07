@@ -6,6 +6,7 @@ import {
   buildCashReceiptRows,
   buildFullClinicWorkbook,
   buildVisitsWorkbook,
+  CASH_RECEIPT_SHEET_NAME,
   cashReceiptSheetData,
   FULL_WORKBOOK_SHEET_NAMES,
   type CashReceiptCancellationSource,
@@ -178,6 +179,46 @@ describe('Rekap Pendapatan sheet', () => {
       [2026, 'Oktober', 420000, 3000000, 0, 3000000, 3420000],
       [2026, 'November', 150000, 0, 25000, 25000, 175000],
       ['Total Periode', '', 570000, 3000000, 25000, 3025000, 3595000],
+    ]);
+  });
+
+  it('subtracts a cancelled payment in the month it was cancelled and keeps the Keterangan column', () => {
+    // F-025: paid Rp 80.000 cash on 30 Oct, cancelled on 2 Nov.
+    const cancellation: CashReceiptCancellationSource = {
+      visit_id: 'v-7',
+      tanggal_batal: '2026-11-02',
+      jenis_pasien: 'UMUM',
+      tanggal_bayar: '2026-10-30',
+      metode_bayar: 'Tunai',
+      nominal_bayar: 80000,
+      tanggal_pelunasan: null,
+      metode_pelunasan: null,
+      nominal_pelunasan: null,
+      tanggal_periksa: '2026-10-30',
+      no_rm: 'RM-7',
+      nama_pasien: 'G',
+    };
+    const receipts = buildCashReceiptRows([...visits, bpjsVisit], range.start, range.end, [cancellation]);
+    const wb = buildFullClinicWorkbook({ visits: [], receipts, flows, morbidity: [], dateRange: range });
+
+    const recap = XLSX.utils.sheet_to_json<(string | number)[]>(wb.Sheets[REVENUE_RECAP_SHEET_NAME], { header: 1 });
+    const headerIdx = recap.findIndex((r) => r[0] === 'Tahun');
+    expect(recap.slice(headerIdx + 1)).toEqual([
+      [2026, 'Oktober', 500000, 3000000, 0, 3000000, 3500000],
+      [2026, 'November', 70000, 0, 25000, 25000, 95000],
+      ['Total Periode', '', 570000, 3000000, 25000, 3025000, 3595000],
+    ]);
+
+    const kasir = XLSX.utils.sheet_to_json<(string | number)[]>(wb.Sheets[CASH_RECEIPT_SHEET_NAME], { header: 1 });
+    expect(kasir.find((r) => r[0] === 'Tanggal Bayar')?.[7]).toBe('Keterangan');
+    expect(kasir.find((r) => r[7] === 'Pembatalan pembayaran')?.slice(0, 7)).toEqual([
+      '2026-11-02',
+      '2026-10-30',
+      'RM-7',
+      'G',
+      'UMUM',
+      'Tunai',
+      -80000,
     ]);
   });
 
