@@ -132,19 +132,19 @@ features:
     track: engineering
     status: implemented
     spec_path: docs/specs/F-025-batalkan-pembayaran
-    active_phase: integrated-release-branch
+    active_phase: released-production
   - id: F-026
     name: Rekap Pendapatan Bulanan Umum dan BPJS
     track: engineering
     status: implemented
     spec_path: docs/specs/F-026-rekap-pendapatan-bulanan
-    active_phase: integrated-release-branch
+    active_phase: released-production
   - id: F-027
     name: Kartu Kontrol TBC Fleksibel
     track: engineering
     status: implemented
     spec_path: docs/specs/F-027-kartu-tbc-fleksibel
-    active_phase: integrated-release-branch
+    active_phase: released-production
 
 active:
   feature_id: "F-017"
@@ -243,7 +243,7 @@ deployment:
   repository: https://github.com/klinik-medika-cikidang/klinik-cikidang-medika
   visibility: public
   last_successful_commit: e59cef7
-  pending_release: "2026-12-06: F-025, F-026, F-027 digabung di branch release/2026-12-cr-05-07 (belum di-push). vitest 330/330, tsc, dan build lolos. Belum: migrasi 20261206_f025_payment_cancellation.sql dan 20261206_f027_tbc_flexible_card.sql di staging dan produksi (wajib sebelum kode dirilis), uji peramban 360/768/1024, dan uji asap staging. Target rilis Jumat 11 Des 2026."
+  last_release_cr05_07: "2026-12-13: F-025, F-026, F-027 dirilis ke produksi. Sebelumnya: cadangan prod docs/data/prod-pre-cr05-07-2026-12-13T03-09-29-173Z.json (15524 baris; visit_therapy_packages dilewati karena tanpa created_at), lalu migrasi 20261206_f025_payment_cancellation.sql dan 20261206_f027_tbc_flexible_card.sql diterapkan ke produksi lewat scripts/apply-sql.mjs atas izin Sehan. Hasil cek: payment_cancellations dan tbc_program_months ada dengan RLS aktif, 5 fungsi baru ada, 3 kartu TBC mendapat 18 baris bulan, 8545 kunjungan dan 1879 cash_flows tidak berubah. app_metadata.role=owner diset untuk owner@cikidangmedika.com (perlu login ulang). Merge staging ke main b715458, Vercel Production sukses; domain dashboard.cikidangmedika.com menyajikan kode baru (dicek tanpa login). Uji staging lengkap dengan screenshot di laporan klien CKM-LPB-20261212-01. vitest 1628/1628, tsc, dan build lolos. Belum: uji asap dengan akun klinik setelah login."
   last_release_f024: "2026-11-01: F-024 (isian UK dan TP) di-merge ke main (e59cef7); Vercel Production sukses; uji asap baca-saja di dashboard.cikidangmedika.com lolos. Tanpa migrasi."
   last_release: "2026-10-31 subuh: F-019..F-023 di-merge ke main (995783a) dan staging (1ca1da6); Vercel Production sukses. Uji asap baca-saja owner dan dokter_admin di 6 halaman tanpa error. Angka Oktober 2026 di Dashboard, Laporan, dan Buku Kas sama dengan hitung ulang langsung dari database: 385 kunjungan, Pendapatan Kasir Rp 37.355.000, laba bersih Rp 43.629.904, sisa laci tanpa Saldo Awal minus Rp 3.442.000."
   note: "Deployment produksi gagal dari 27 Sep sampai 1 Okt pagi (domain masih menyajikan kode era F-004) dan kembali berhasil setelah repo dipindahkan ke organisasi klinik-medika-cikidang."
