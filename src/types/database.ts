@@ -75,9 +75,36 @@ export type Visit = {
   tanggal_pelunasan?: string | null;
   nominal_pelunasan?: number | null;
   metode_pelunasan?: 'Tunai' | 'TF' | null;
+  /** F-025: last time the owner cancelled a payment of this visit. */
+  pembayaran_dibatalkan_pada?: string | null;
   pasien?: Patient;
   dokter?: Doctor;
   created_at: string;
+};
+
+// F-025: append-only audit of one cancelled payment. The amounts stay on their original
+// payment dates and are reversed on tanggal_batal (see src/lib/payment-cancellation.ts).
+export type PaymentCancellation = {
+  id: string;
+  visit_id: string;
+  /** WIB date the reduction is booked on. */
+  tanggal_batal: string;
+  dibatalkan_pada: string;
+  dibatalkan_oleh: string | null;
+  dibatalkan_oleh_nama: string | null;
+  alasan: string;
+  status_asal: 'Lunas' | 'Piutang';
+  jenis_pasien: 'BPJS' | 'UMUM' | null;
+  total_tagihan: number;
+  piutang_asal: number;
+  /** Date of the first payment that was cancelled. */
+  tanggal_bayar: string;
+  metode_bayar: 'Tunai' | 'TF';
+  nominal_bayar: number;
+  tanggal_pelunasan: string | null;
+  metode_pelunasan: 'Tunai' | 'TF' | null;
+  nominal_pelunasan: number | null;
+  total_dibatalkan: number;
 };
 
 export type CashFlow = {
@@ -115,6 +142,17 @@ export type CashDrawerOpening = {
   updated_at: string;
 };
 
+// F-027: 'Mangkir' is the active defaulter state; 'Putus Berobat' is the final drop-out
+// outcome that F-006 FR-001.5 calls "Mangkir (Drop-out)".
+export type TbcStatus =
+  | 'Dalam Pengobatan'
+  | 'Mangkir'
+  | 'Sembuh'
+  | 'Pengobatan Lengkap'
+  | 'Gagal'
+  | 'Putus Berobat'
+  | 'Meninggal';
+
 export type TbcProgram = {
   id: string;
   pasien_id: string;
@@ -124,10 +162,30 @@ export type TbcProgram = {
   fase_pengobatan: 'Intensif' | 'Lanjutan' | 'Selesai' | 'Putus';
   bulan_ke: number;
   hasil_dahak_akhir?: string;
-  status_tbc: 'Dalam Pengobatan' | 'Sembuh' | 'Pengobatan Lengkap' | 'Mangkir';
+  status_tbc: TbcStatus;
   catatan?: string;
+  // F-027 columns. Optional so rows read before the migration still type-check;
+  // readers go through tbcDuration() for the default.
+  durasi_bulan?: number;
+  program_sebelumnya_id?: string | null;
+  alasan_mulai_ulang?: string | null;
+  months?: TbcProgramMonth[];
   pasien?: Patient;
   created_at: string;
+};
+
+export type TbcEvaluationType = 'Dahak BTA' | 'Rontgen' | 'Lab' | 'Pemeriksaan Fisik';
+
+// F-027: one row per treatment month (table tbc_program_months).
+export type TbcProgramMonth = {
+  id?: string;
+  program_id?: string;
+  bulan_ke: number;
+  fase: 'Intensif' | 'Lanjutan';
+  regimen: string;
+  dosis: string | null;
+  jenis_evaluasi: TbcEvaluationType | null;
+  hasil_evaluasi: string | null;
 };
 
 export type Circumcision = {

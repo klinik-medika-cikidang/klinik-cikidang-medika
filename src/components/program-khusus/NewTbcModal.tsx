@@ -13,6 +13,9 @@ import {
 import { toast } from 'sonner';
 import type { Patient } from '@/types/database';
 import { Modal } from '@/components/ui/Modal';
+import { Select } from '@/components/ui/Select';
+import { TBC_ACTIVE_STATUSES, TBC_DEFAULT_DURATION, TBC_DURATION_OPTIONS } from '@/constants/clinic';
+import { normalizeTbcDuration } from '@/lib/tbc-card';
 import { PatientSearchAutocomplete } from '@/components/pendaftaran/PatientSearchAutocomplete';
 import { createClient } from '@/lib/supabase/client';
 import { formatLocalDateToYMD, getErrorMessage } from '@/lib/utils';
@@ -29,6 +32,7 @@ export function NewTbcModal({ isOpen, onClose, onSuccess, initialPatient }: NewT
   const [tanggalMulai, setTanggalMulai] = useState(() => formatLocalDateToYMD());
   const [tipePasien, setTipePasien] = useState<'Kasus Baru' | 'Kambuh' | 'Pindahan'>('Kasus Baru');
   const [kategoriOat, setKategoriOat] = useState<'Kategori 1' | 'Kategori 2'>('Kategori 1');
+  const [durasi, setDurasi] = useState<number>(TBC_DEFAULT_DURATION);
   const [catatan, setCatatan] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -57,6 +61,23 @@ export function NewTbcModal({ isOpen, onClose, onSuccess, initialPatient }: NewT
 
     try {
       const supabase = createClient();
+      // One active card per patient; a second one would count the patient twice. A
+      // treatment that has to start over goes through the card's restart action instead.
+      const { data: activeCards, error: activeErr } = await supabase
+        .from('tbc_programs')
+        .select('id')
+        .eq('pasien_id', selectedPatient.id)
+        .in('status_tbc', [...TBC_ACTIVE_STATUSES])
+        .limit(1);
+      if (activeErr) throw activeErr;
+      if (activeCards && activeCards.length > 0) {
+        const msg =
+          'Pasien ini masih memiliki kartu TBC aktif. Perbarui kartu tersebut atau gunakan "Mulai Ulang dari Bulan 1" pada kartunya.';
+        setErrorMsg(msg);
+        toast.error(msg);
+        return;
+      }
+
       const { error } = await supabase.from('tbc_programs').insert({
         pasien_id: selectedPatient.id,
         tanggal_mulai: tanggalMulai,
@@ -64,13 +85,14 @@ export function NewTbcModal({ isOpen, onClose, onSuccess, initialPatient }: NewT
         kategori_oat: kategoriOat,
         fase_pengobatan: 'Intensif',
         bulan_ke: 1,
+        durasi_bulan: durasi,
         hasil_dahak_akhir: 'Belum Periksa',
         status_tbc: 'Dalam Pengobatan',
         catatan: catatan.trim() || null,
       });
 
       if (error) throw error;
-      toast.success(`Pasien ${selectedPatient.nama} berhasil didaftarkan ke Kartu Kendali TBC 6 Bulan`);
+      toast.success(`Pasien ${selectedPatient.nama} berhasil didaftarkan ke Kartu Kendali TBC ${durasi} Bulan`);
       onSuccess();
       onClose();
     } catch (err) {
@@ -87,7 +109,7 @@ export function NewTbcModal({ isOpen, onClose, onSuccess, initialPatient }: NewT
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Pendaftaran Kartu Kendali TBC 6 Bulan"
+      title="Pendaftaran Kartu Kendali TBC"
       description="Kohort pemantauan pengobatan OAT (Tuberkulosis) terstandar faskes"
       icon={
         <div className="p-2.5 bg-purple-50 text-purple-700 rounded-xl border border-purple-200">
@@ -269,6 +291,15 @@ export function NewTbcModal({ isOpen, onClose, onSuccess, initialPatient }: NewT
               </div>
             )}
           </div>
+
+          <Select
+            id="tbc-durasi-baru"
+            label="Durasi Pengobatan"
+            value={String(durasi)}
+            onValueChange={(v) => setDurasi(normalizeTbcDuration(v))}
+            helperText="Bisa diubah nanti dari tombol Perbarui Kartu."
+            options={TBC_DURATION_OPTIONS.map((d) => ({ value: String(d), label: `${d} bulan` }))}
+          />
 
           {/* Catatan Anamnesa */}
           <div>

@@ -40,6 +40,7 @@ import { ReportFilterBar } from '@/components/laporan/ReportFilterBar';
 import { ReportPreviewTable } from '@/components/laporan/ReportPreviewTable';
 import { ReportKpis } from '@/components/laporan/ReportKpis';
 import { ExpenseRecapTable } from '@/components/laporan/ExpenseRecapTable';
+import { RevenueRecapTable } from '@/components/laporan/RevenueRecapTable';
 import { ReferralCommissionPanel } from '@/components/laporan/ReferralCommissionPanel';
 import { BidanReferralPanel } from '@/components/laporan/BidanReferralPanel';
 import { PuskesmasReportPanel } from '@/components/laporan/PuskesmasReportPanel';
@@ -50,6 +51,24 @@ import {
   isPaidOnAnotherDay,
   visitCashInRange,
 } from '@/lib/cash-date';
+import {
+  cancellationsCashInRange,
+  PAYMENT_CANCELLATION_CASH_COLUMNS,
+  type PaymentCancellationCashRow,
+} from '@/lib/payment-cancellation';
+import { loadPaymentCancellations } from '@/lib/payment-cancellation-loader';
+import { groupRevenueByMonth, receiptRowsToRevenueEvents } from '@/lib/revenue-recap';
+
+type ReportCancellationRow = PaymentCancellationCashRow & {
+  visit: {
+    tanggal_periksa: string;
+    kategori_program: string | null;
+    dokter_id: string | null;
+    patients: { nama: string | null; no_rm: string | null } | null;
+  } | null;
+};
+
+const REPORT_CANCELLATION_COLUMNS = `${PAYMENT_CANCELLATION_CASH_COLUMNS}, visit:visits(tanggal_periksa, kategori_program, dokter_id, patients(nama, no_rm))`;
 
 // Stand-ins for a missing end of the range, so a one-sided period still loads visits
 // paid inside it (PostgreSQL accepts both as DATE values).
@@ -175,6 +194,22 @@ export default function LaporanPage() {
         }
       }
 
+      // F-025: cancelled payments keep their receipt on the payment day and are reversed on
+      // the cancellation day; the visit filters apply to them as to the visits above.
+      const loadedCancellations = await loadPaymentCancellations<ReportCancellationRow>(
+        supabase,
+        startDate || endDate
+          ? { start: startDate || OPEN_RANGE_START, end: endDate || OPEN_RANGE_END }
+          : null,
+        REPORT_CANCELLATION_COLUMNS
+      );
+      const cancellations = loadedCancellations.filter(
+        (c) =>
+          (jenisPasien === 'Semua' || c.jenis_pasien === jenisPasien) &&
+          (kategoriProgram === 'Semua' || c.visit?.kategori_program === kategoriProgram) &&
+          (dokterId === 'Semua' || c.visit?.dokter_id === dokterId)
+      );
+
       const isExaminedInRange = (v: { tanggal_periksa: string }) =>
         (!startDate || v.tanggal_periksa >= startDate) && (!endDate || v.tanggal_periksa <= endDate);
       const activeVisits = allVisits.filter((v) => v.status_pembayaran !== 'Batal');
@@ -205,11 +240,10 @@ export default function LaporanPage() {
       const formattedVisits: VisitExportRow[] = examinedVisits.map(toExportRow);
       // REQ-021-03.2: examined or paid in the period, with money received on another day.
       const formattedLateVisits: VisitExportRow[] = activeVisits.filter(isPaidOnAnotherDay).map(toExportRow);
-      const cashBillingTotal = activeVisits.reduce(
-        (sum, v) => sum + visitCashInRange(v, startDate || null, endDate || null),
-        0
-      );
-      // Same visits and range as cashBillingTotal, so the Excel sheet total equals the KPI.
+      const cashBillingTotal =
+        activeVisits.reduce((sum, v) => sum + visitCashInRange(v, startDate || null, endDate || null), 0) +
+        cancellationsCashInRange(cancellations, startDate || null, endDate || null);
+      // Same visits, cancellations, and range as cashBillingTotal, so the Excel sheet total equals the KPI.
       const formattedReceipts = buildCashReceiptRows(
         activeVisits.map((v) => ({
           ...v,
@@ -217,7 +251,13 @@ export default function LaporanPage() {
           nama_pasien: v.patients?.nama || 'Pasien',
         })),
         startDate || null,
-        endDate || null
+        endDate || null,
+        cancellations.map((c) => ({
+          ...c,
+          tanggal_periksa: c.visit?.tanggal_periksa || '-',
+          no_rm: c.visit?.patients?.no_rm || '-',
+          nama_pasien: c.visit?.patients?.nama || 'Pasien',
+        }))
       );
 
       const formattedFlows: CashFlowExportRow[] = allFlows.map((f) => ({
@@ -391,6 +431,18 @@ export default function LaporanPage() {
     [cashFlowData, startDate, endDate]
   );
 
+  // F-026: built from the same receipts and flows the full workbook receives, so the
+  // table and the "Rekap Pendapatan" sheet show the same rows.
+  const revenueRecapRows = useMemo(
+    () =>
+      groupRevenueByMonth(receiptRowsToRevenueEvents(cashReceipts), cashFlowData, {
+        start: startDate,
+        end: endDate,
+      }),
+    [cashReceipts, cashFlowData, startDate, endDate]
+  );
+  const hasPatientFilter = jenisPasien !== 'Semua' || kategoriProgram !== 'Semua' || dokterId !== 'Semua';
+
   return (
     <div className="space-y-6 min-w-0 w-full pb-10">
       {/* 1. Master Report Header & Integrated Action Ribbon */}
@@ -505,7 +557,10 @@ export default function LaporanPage() {
 
       {/* 5. Consolidated Preview Table, Referral Commission, Bidan, or Puskesmas View */}
       {!isDokterAdmin && activeTab === 'buku_kas' && (
-        <ExpenseRecapTable rows={expenseRecapRows} isLoading={isLoading} />
+        <>
+          <RevenueRecapTable rows={revenueRecapRows} hasPatientFilter={hasPatientFilter} isLoading={isLoading} />
+          <ExpenseRecapTable rows={expenseRecapRows} isLoading={isLoading} />
+        </>
       )}
 
       {activeTab === 'komisi' ? (

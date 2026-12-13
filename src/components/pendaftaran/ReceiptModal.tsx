@@ -1,13 +1,14 @@
 'use client';
 
 import React, { useRef } from 'react';
-import { Printer, CheckCircle, FileText } from '@phosphor-icons/react';
+import { Printer, CheckCircle, FileText, WarningCircle } from '@phosphor-icons/react';
 import { useReactToPrint } from 'react-to-print';
 import type { Visit } from '@/types/database';
 import { CLINIC_PROFILE } from '@/constants/clinic';
 import { Modal } from '@/components/ui';
-import { formatRupiah, normalizeRupiah } from '@/lib/utils';
+import { cn, formatRupiah, isSettledVisit, normalizeRupiah } from '@/lib/utils';
 import { getReceiptPaymentDates } from '@/lib/cash-date';
+import { receiptStatusLabel } from '@/lib/payment-cancellation';
 
 export interface ReceiptModalProps {
   isOpen: boolean;
@@ -35,6 +36,8 @@ export function ReceiptModal({ isOpen, onClose, visit }: ReceiptModalProps) {
   );
 
   const paymentDates = visit ? getReceiptPaymentDates(visit) : null;
+  // F-025: a visit whose payment was cancelled is unsettled again and must not print as paid.
+  const isPaid = visit ? isSettledVisit(visit) : false;
 
   const handlePrint = useReactToPrint({
     contentRef: printRef,
@@ -206,12 +209,24 @@ export function ReceiptModal({ isOpen, onClose, visit }: ReceiptModalProps) {
           </div>
 
           {/* Payment Status & Method Badge */}
-          <div className="flex justify-between items-center px-3.5 py-2 bg-emerald-50 border border-emerald-200 rounded-xl text-xs print:bg-transparent print:border-slate-300">
-            <div className="flex items-center gap-1.5 text-emerald-800 font-bold text-xs">
-              <CheckCircle className="w-4 h-4 text-emerald-600 print:hidden" weight="bold" />
-              <span>
-                {isFreeVisit ? 'STATUS: LUNAS (BEBAS BIAYA / DISKON 100%)' : 'STATUS: LUNAS'}
-              </span>
+          <div
+            className={cn(
+              'flex justify-between items-center px-3.5 py-2 border rounded-xl text-xs print:bg-transparent print:border-slate-300',
+              isPaid ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200'
+            )}
+          >
+            <div
+              className={cn(
+                'flex items-center gap-1.5 font-bold text-xs',
+                isPaid ? 'text-emerald-800' : 'text-amber-900'
+              )}
+            >
+              {isPaid ? (
+                <CheckCircle className="w-4 h-4 text-emerald-600 print:hidden" weight="bold" />
+              ) : (
+                <WarningCircle className="w-4 h-4 text-amber-600 print:hidden" weight="bold" />
+              )}
+              <span>{receiptStatusLabel(visit, isFreeVisit)}</span>
             </div>
             <div className="text-slate-700 text-xs font-medium">
               Metode:{' '}

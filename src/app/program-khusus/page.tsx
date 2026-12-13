@@ -31,6 +31,8 @@ import {
   isActivePostCare,
   isActiveTbc,
   isDueTodayPostCare,
+  isFinishedTbc,
+  isMangkirTbc,
   isOverduePostCare,
 } from '@/lib/program-status';
 import { SIRKUMSISI_ACTIVE_DAYS } from '@/constants/clinic';
@@ -68,7 +70,7 @@ function tbcEmptyCopy(reason: ScopeEmptyReason, hiddenCount: number, query: stri
     case 'hidden-by-scope':
       return {
         title: 'Tidak ditemukan di Pasien Aktif',
-        message: `${hiddenCount} pasien yang cocok sudah sembuh atau selesai berobat. Pilih "Semua Riwayat" untuk melihatnya.`,
+        message: `${hiddenCount} pasien yang cocok sudah memiliki status akhir (sembuh, lengkap, gagal, putus berobat, atau meninggal). Pilih "Semua Riwayat" untuk melihatnya.`,
       };
     case 'no-match':
       return {
@@ -142,7 +144,9 @@ export default function ProgramKhususPage() {
       // 1. Fetch TBC programs
       const { data: tbcData, error: tbcErr } = await supabase
         .from('tbc_programs')
-        .select('*, pasien:patients(id, no_rm, nama, desa, usia, jenis_kelamin, no_telepon)')
+        .select(
+          '*, pasien:patients(id, no_rm, nama, desa, usia, jenis_kelamin, no_telepon), months:tbc_program_months(id, bulan_ke, fase, regimen, dosis, jenis_evaluasi, hasil_evaluasi)'
+        )
         .order('created_at', { ascending: false });
       if (tbcErr) throw tbcErr;
       setTbcList((tbcData as unknown as TbcProgram[]) || []);
@@ -201,20 +205,10 @@ export default function ProgramKhususPage() {
   const scopedPostCareList = viewScope.postcare === 'aktif' ? activePostCareList : postCareList;
 
   // KPI cards and tab counters always count active rows, whatever scope the list shows.
-  const mangkirTbcCount = useMemo(() => {
-    return activeTbcList.filter((t) => {
-      if (t.status_tbc === 'Mangkir') return true;
-      if (t.status_tbc === 'Dalam Pengobatan') {
-        const startDate = new Date(t.tanggal_mulai);
-        const now = new Date();
-        const monthsPassed =
-          (now.getFullYear() - startDate.getFullYear()) * 12 +
-          (now.getMonth() - startDate.getMonth());
-        return monthsPassed > (t.bulan_ke || 1);
-      }
-      return false;
-    }).length;
-  }, [activeTbcList]);
+  const mangkirTbcCount = useMemo(
+    () => activeTbcList.filter((t) => isMangkirTbc(t)).length,
+    [activeTbcList]
+  );
 
   const intensifTbcCount = useMemo(
     () => activeTbcList.filter((t) => t.fase_pengobatan === 'Intensif' || (t.bulan_ke || 1) <= 2).length,
@@ -258,9 +252,9 @@ export default function ProgramKhususPage() {
 
       if (tbcFilter === 'intensif') return (prog.bulan_ke || 1) <= 2;
       if (tbcFilter === 'lanjutan') return (prog.bulan_ke || 1) > 2;
-      if (tbcFilter === 'mangkir') return prog.status_tbc === 'Mangkir';
-      if (tbcFilter === 'selesai')
-        return prog.status_tbc === 'Sembuh' || prog.status_tbc === 'Pengobatan Lengkap';
+      // Same rule as the Mangkir counter, so the filter lists exactly the counted cards.
+      if (tbcFilter === 'mangkir') return isMangkirTbc(prog);
+      if (tbcFilter === 'selesai') return isFinishedTbc(prog);
       return true;
     },
     [searchQuery, tbcFilter]
@@ -361,7 +355,7 @@ export default function ProgramKhususPage() {
             </span>
           </div>
           <p className="text-xs text-slate-600 font-medium mt-0.5">
-            Kohort kartu kendali TBC 6 bulan, dokumentasi tindakan sirkumsisi foto privat WebP, dan agenda observasi
+            Kohort kartu kendali TBC 6 sampai 9 bulan, dokumentasi tindakan sirkumsisi foto privat WebP, dan agenda observasi
           </p>
         </div>
 
@@ -613,7 +607,7 @@ export default function ProgramKhususPage() {
                   { id: 'intensif', label: 'Fase Intensif' },
                   { id: 'lanjutan', label: 'Fase Lanjutan' },
                   { id: 'mangkir', label: 'Mangkir' },
-                  { id: 'selesai', label: 'Sembuh / Selesai' },
+                  { id: 'selesai', label: 'Status Akhir' },
                 ] as const
               )
                 .filter((f) => !(viewScope.tbc === 'aktif' && f.id === 'selesai'))

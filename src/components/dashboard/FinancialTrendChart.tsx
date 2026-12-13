@@ -14,6 +14,9 @@ import {
   ResponsiveContainer,
   AreaChart,
   Area,
+  ComposedChart,
+  Bar,
+  Line,
   XAxis,
   YAxis,
   Tooltip,
@@ -32,7 +35,26 @@ export interface FinancialPoint {
 }
 
 export type DailyFinancialPoint = FinancialPoint & { date: string };
-export type MonthlyFinancialPoint = FinancialPoint & { month: string };
+
+/** F-026: parts of a month's cashIn; umum + bpjsKapitasi + bpjsTambahan + lainnya = cashIn. */
+export interface MonthlyRevenueSplit {
+  umum: number;
+  bpjsKapitasi: number;
+  bpjsTambahan: number;
+  lainnya: number;
+}
+
+export type MonthlyFinancialPoint = FinancialPoint & MonthlyRevenueSplit & { month: string };
+
+// Umum blue and BPJS green follow the visit trend chart; the two BPJS parts share one hue
+// so they read as one group, and other income stays neutral.
+const MONTHLY_SERIES = [
+  { key: 'umum', label: 'Pasien Umum', color: '#2563EB' },
+  { key: 'bpjsKapitasi', label: 'Kapitasi BPJS', color: '#047857' },
+  { key: 'bpjsTambahan', label: 'Biaya tambahan BPJS', color: '#34D399' },
+  { key: 'lainnya', label: 'Pemasukan lain', color: '#94A3B8' },
+] as const;
+const EXPENSE_LINE_COLOR = '#E11D48';
 
 interface FinancialTrendChartProps {
   dailyData: DailyFinancialPoint[];
@@ -99,7 +121,9 @@ export function FinancialTrendChart({
               Tren Finansial &amp; Arus Kas
             </h3>
             <p className="text-[11px] text-slate-600 font-medium">
-              Kas masuk vs pengeluaran
+              {viewMode === 'monthly'
+                ? 'Pendapatan Umum dan BPJS per bulan vs pengeluaran'
+                : 'Kas masuk vs pengeluaran'}
             </p>
           </div>
         </div>
@@ -197,8 +221,57 @@ export function FinancialTrendChart({
         role="region"
         aria-label="Grafik tren finansial"
       >
-        <div className={`h-64 sm:h-72 pt-1 ${viewMode === 'daily' ? 'min-w-[720px] md:min-w-0' : ''}`}>
-          {isMounted && currentData.length > 0 ? (
+        <div
+          className={`h-64 sm:h-72 pt-1 ${
+            viewMode === 'daily' ? 'min-w-[720px] md:min-w-0' : 'min-w-[520px] md:min-w-0'
+          }`}
+        >
+          {isMounted && viewMode === 'monthly' && monthlyData.length > 0 ? (
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart data={monthlyData} margin={{ top: 10, right: 12, left: -5, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                <XAxis
+                  dataKey="label"
+                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  axisLine={{ stroke: '#cbd5e1' }}
+                  tickLine={false}
+                />
+                <YAxis
+                  width={42}
+                  tick={{ fontSize: 10, fill: '#64748b' }}
+                  axisLine={false}
+                  tickLine={false}
+                  tickFormatter={formatCompactRupiah}
+                />
+                <Tooltip content={<MonthlyRevenueTooltip />} cursor={{ fill: '#f1f5f9' }} />
+                <Legend
+                  verticalAlign="top"
+                  align="right"
+                  iconType="circle"
+                  wrapperStyle={{ paddingBottom: '12px', fontSize: '11px' }}
+                />
+                {MONTHLY_SERIES.map((series, idx) => (
+                  <Bar
+                    key={series.key}
+                    dataKey={series.key}
+                    name={series.label}
+                    stackId="kasMasuk"
+                    fill={series.color}
+                    maxBarSize={48}
+                    radius={idx === MONTHLY_SERIES.length - 1 ? [4, 4, 0, 0] : [0, 0, 0, 0]}
+                  />
+                ))}
+                <Line
+                  type="monotone"
+                  dataKey="cashOut"
+                  name="Pengeluaran"
+                  stroke={EXPENSE_LINE_COLOR}
+                  strokeWidth={2}
+                  dot={{ r: 3, fill: EXPENSE_LINE_COLOR }}
+                />
+              </ComposedChart>
+            </ResponsiveContainer>
+          ) : isMounted && viewMode === 'daily' && dailyData.length > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={currentData} margin={{ top: 10, right: 12, left: -5, bottom: 0 }}>
                 <defs>
@@ -258,10 +331,60 @@ export function FinancialTrendChart({
               </AreaChart>
             </ResponsiveContainer>
           ) : (
-            <div className="h-full flex items-center justify-center text-slate-400 text-xs">
+            <div className="h-full flex items-center justify-center text-slate-500 text-xs">
               Belum ada catatan transaksi arus kas pada periode ini
             </div>
           )}
+        </div>
+      </div>
+
+      {viewMode === 'monthly' && monthlyData.length > 0 && (
+        <p className="text-[11px] text-slate-600 leading-snug">
+          Pendapatan BPJS = kapitasi + biaya tambahan yang dibayar pasien BPJS. Uang pasien dihitung pada
+          tanggal bayar. Rincian per bulan ada di Laporan, tab Arus Kas Operasional.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function MonthlyRevenueTooltip({ active, payload, label }: any) {
+  if (!active || !payload || payload.length === 0) return null;
+  const point = payload[0]?.payload as MonthlyFinancialPoint | undefined;
+  if (!point) return null;
+  const bpjs = point.bpjsKapitasi + point.bpjsTambahan;
+  const net = point.cashIn - point.cashOut;
+
+  return (
+    <div className="bg-slate-900/95 backdrop-blur-md text-white p-3.5 rounded-2xl shadow-xl border border-slate-700/80 text-xs space-y-2 min-w-[230px]">
+      <div className="font-bold border-b border-slate-700/80 pb-1.5 text-slate-200">Periode: {label}</div>
+      <div className="space-y-1 font-mono">
+        {MONTHLY_SERIES.map((series) => (
+          <div key={series.key} className="flex justify-between items-center gap-3">
+            <span className="font-sans flex items-center gap-1.5 text-slate-300">
+              <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: series.color }} />
+              <span>{series.label}</span>
+            </span>
+            <span className="font-semibold text-white">{formatRupiah(point[series.key])}</span>
+          </div>
+        ))}
+        <div className="flex justify-between items-center gap-3 pt-1 border-t border-slate-700/80">
+          <span className="font-sans text-slate-300">Pendapatan BPJS</span>
+          <span className="font-bold text-emerald-300">{formatRupiah(bpjs)}</span>
+        </div>
+        <div className="flex justify-between items-center gap-3">
+          <span className="font-sans text-slate-300">Kas Masuk</span>
+          <span className="font-bold text-white">{formatRupiah(point.cashIn)}</span>
+        </div>
+        <div className="flex justify-between items-center gap-3 text-rose-300">
+          <span className="font-sans">Pengeluaran</span>
+          <span className="font-bold">{formatRupiah(point.cashOut)}</span>
+        </div>
+        <div className="flex justify-between items-center gap-3 pt-1 border-t border-slate-700/80">
+          <span className="font-sans text-slate-300">Selisih Bersih</span>
+          <span className={`font-bold ${net >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+            {formatRupiah(net)}
+          </span>
         </div>
       </div>
     </div>
