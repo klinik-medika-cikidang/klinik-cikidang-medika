@@ -202,6 +202,12 @@ export function TbTreatmentCardPrint({ isOpen, onClose, program }: TbTreatmentCa
                 <span className="text-[10px] text-slate-500 block mt-0.5">
                   BTA Terakhir: {program.hasil_dahak_akhir || 'Belum Periksa'}
                 </span>
+                {program.alasan_tutup && (
+                  <span className="text-[10px] text-slate-700 block mt-0.5 break-words">
+                    {program.status_tbc === 'Pindah Berobat' ? 'Berobat lanjutan di' : 'Alasan ditutup'}:{' '}
+                    {program.alasan_tutup}
+                  </span>
+                )}
               </div>
               <div className="pt-4">
                 <span className="text-[9px] text-slate-400 block">Dokter Penanggung Jawab TB</span>

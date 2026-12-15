@@ -35,6 +35,8 @@ const STATUS_BADGE_CLASS: Record<TbcStatus, string> = {
   Gagal: 'bg-amber-50 text-amber-900 border-amber-300',
   'Putus Berobat': 'bg-orange-50 text-orange-900 border-orange-300',
   Meninggal: 'bg-slate-100 text-slate-800 border-slate-300',
+  'Pindah Berobat': 'bg-sky-50 text-sky-900 border-sky-300',
+  Ditutup: 'bg-slate-100 text-slate-800 border-slate-300',
 };
 
 // Tailwind needs literal class names, so the 6-9 month layouts are listed out.
@@ -61,7 +63,7 @@ function StatusIcon({ status }: { status: TbcStatus }) {
   if (status === 'Gagal' || status === 'Putus Berobat') {
     return <XCircle className="w-3.5 h-3.5" weight="bold" aria-hidden="true" />;
   }
-  if (status === 'Meninggal') return null;
+  if (status === 'Meninggal' || status === 'Pindah Berobat' || status === 'Ditutup') return null;
   return <CheckCircle className="w-3.5 h-3.5 text-emerald-600" weight="bold" aria-hidden="true" />;
 }
 
@@ -288,6 +290,14 @@ export function TbcControlCard({ program, onRefresh }: TbcControlCardProps) {
           {currentEvaluation && (currentEvaluation.jenis_evaluasi || currentEvaluation.hasil_evaluasi) && (
             <p className="text-[11px] text-slate-600 break-words">
               Evaluasi bulan ke-{currentMonth}: {describeTbcEvaluation(currentEvaluation).text}
+            </p>
+          )}
+          {program.alasan_tutup && (
+            <p className="text-[11px] text-slate-700 break-words">
+              <span className="font-bold">
+                {program.status_tbc === 'Pindah Berobat' ? 'Berobat lanjutan di:' : 'Alasan kartu ditutup:'}
+              </span>{' '}
+              {program.alasan_tutup}
             </p>
           )}
           {program.alasan_mulai_ulang && (

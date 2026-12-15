@@ -29,11 +29,16 @@ describe('isActiveTbc', () => {
     expect(isActiveTbc({ status_tbc: 'Putus Berobat' })).toBe(false);
     expect(isActiveTbc({ status_tbc: 'Meninggal' })).toBe(false);
   });
+
+  it('treats a card closed for a transfer or another reason as inactive', () => {
+    expect(isActiveTbc({ status_tbc: 'Pindah Berobat' })).toBe(false);
+    expect(isActiveTbc({ status_tbc: 'Ditutup' })).toBe(false);
+  });
 });
 
 describe('F-027 isFinishedTbc', () => {
   it('counts every final outcome as finished', () => {
-    for (const status of ['Sembuh', 'Pengobatan Lengkap', 'Gagal', 'Putus Berobat', 'Meninggal'] as const) {
+    for (const status of ['Sembuh', 'Pengobatan Lengkap', 'Gagal', 'Putus Berobat', 'Meninggal', 'Pindah Berobat', 'Ditutup'] as const) {
       expect(isFinishedTbc({ status_tbc: status })).toBe(true);
     }
   });
@@ -44,7 +49,7 @@ describe('F-027 isFinishedTbc', () => {
   });
 
   it('splits the status menu into active and finished with nothing left over', () => {
-    expect(TBC_STATUS_OPTIONS).toHaveLength(7);
+    expect(TBC_STATUS_OPTIONS).toHaveLength(9);
     for (const option of TBC_STATUS_OPTIONS) {
       const row = { status_tbc: option.value };
       expect(isActiveTbc(row) !== isFinishedTbc(row)).toBe(true);
@@ -92,7 +97,7 @@ describe('F-027 isMangkirTbc', () => {
   });
 
   it('never flags a finished card, however old', () => {
-    for (const status of ['Sembuh', 'Pengobatan Lengkap', 'Gagal', 'Putus Berobat', 'Meninggal'] as const) {
+    for (const status of ['Sembuh', 'Pengobatan Lengkap', 'Gagal', 'Putus Berobat', 'Meninggal', 'Pindah Berobat', 'Ditutup'] as const) {
       expect(isMangkirTbc(card(status, 1), now)).toBe(false);
     }
   });

@@ -75,7 +75,7 @@ Both roles can open `/program-khusus` today (`src/lib/auth/permissions.ts`) and 
 
 ### FR-001 — Final treatment outcomes
 
-The system shall offer these statuses with a short description: `Dalam Pengobatan`, `Mangkir`, `Sembuh`, `Pengobatan Lengkap`, `Gagal`, `Putus Berobat` (shown as "Putus Berobat (Drop-out)") and `Meninggal`.
+The system shall offer these statuses with a short description: `Dalam Pengobatan`, `Mangkir`, `Sembuh`, `Pengobatan Lengkap`, `Gagal`, `Putus Berobat` (shown as "Putus Berobat (Drop-out)"), `Meninggal`, `Pindah Berobat` (shown as "Pindah Berobat (Faskes Lain)") and `Ditutup` (shown as "Kartu Ditutup (Alasan Lain)"). The last two were added on 2026-12-15 from client feedback, see FR-009.
 
 Acceptance criteria:
 
@@ -111,7 +111,7 @@ The system shall store, per month, a regimen and a dose.
 
 Acceptance criteria:
 
-- AC-004.1: Given a month, when the doctor opens the regimen list, then 4FDC, 2FDC, RHZE and RH are offered, plus regimens already used on the same card, and a new regimen can be typed and added.
+- AC-004.1: Given a month, when the doctor opens the regimen list, then 4FDC, 2FDC, RHZE, RHZ and RH are offered, plus regimens already used on the same card, and a new regimen can be typed and added.
 - AC-004.2: Given a typed regimen that matches an existing option ignoring case and spacing, then the existing spelling is saved.
 - AC-004.3: Given a month without a stored row, then the regimen defaults to 4FDC in months 1 and 2 and to 2FDC afterwards, so existing cards look unchanged.
 - AC-004.4: Given a dose, then it is saved exactly as typed after trimming and collapsing spaces, capped at its length limit. No dose is computed.
@@ -153,10 +153,22 @@ Acceptance criteria:
 - AC-008.1: Given a card of 6 to 9 months, then the print card renders one row per month from the stored data and fits one A4 portrait page.
 - AC-008.2: The status ("Sudah"/"Belum") and paraf columns behave as before.
 
+### FR-009 — Close a card for a transfer or another reason (client feedback 2026-12-15)
+
+Client message: "Kurang RHZ", "pasien berobat di tempat lain (puskesmas)", "close jika pindah ke pkm lain, atau alasan lain".
+
+The system shall offer RHZ as a suggested regimen, and two closing statuses: `Pindah Berobat` with an optional follow-up facility note, and `Ditutup` with a required reason. The note is stored in `tbc_programs.alasan_tutup` (max 500 characters), shown on the card and on the print card, and cleared when the card returns to a non-closing status.
+
+Acceptance criteria:
+
+- AC-009.1: Given the regimen list, then RHZ is offered between RHZE and RH.
+- AC-009.2: Given `Ditutup` with a blank reason, when the card is saved, then the form and `tbc_save_card` reject it with "Alasan penutupan kartu wajib diisi."
+- AC-009.3: Given a card saved as `Pindah Berobat` or `Ditutup`, then it leaves "Pasien Aktif", is not counted as mangkir, and shows its status and note in "Semua Riwayat" and on the print card.
+
 ## 8. Business Rules
 
 - BR-001: `Mangkir` is an active state: the patient missed a control but can return. `Putus Berobat` is the final drop-out outcome. F-006 FR-001.5 names it "Mangkir (Drop-out)"; the stored value differs on purpose so that F-022 does not count a drop-out as active (see design.md section 1).
-- BR-002: Active statuses: `Dalam Pengobatan`, `Mangkir`. Final statuses: `Sembuh`, `Pengobatan Lengkap`, `Gagal`, `Putus Berobat`, `Meninggal`.
+- BR-002: Active statuses: `Dalam Pengobatan`, `Mangkir`. Final statuses: `Sembuh`, `Pengobatan Lengkap`, `Gagal`, `Putus Berobat`, `Meninggal`, `Pindah Berobat`, `Ditutup`.
 - BR-003: A card is overdue (mangkir) when its status is `Mangkir`, or its status is `Dalam Pengobatan` and more calendar months have passed since the start than the current month number. Final statuses are never overdue.
 - BR-004: Drug pick-up date of month N = start date plus N - 1 calendar months.
 - BR-005: A restarted card closes as `Gagal`, the only outcome that matches "treatment had problems, start again".
@@ -180,7 +192,7 @@ Acceptance criteria:
 |---|---|---|
 | `Dalam Pengobatan` | Under treatment | any status; restart (closes as `Gagal`) |
 | `Mangkir` | Missed control, still reachable | any status; restart |
-| `Sembuh`, `Pengobatan Lengkap`, `Gagal`, `Putus Berobat`, `Meninggal` | Final outcome | status can still be corrected in the update form (unchanged F-006 behavior); restart not offered |
+| `Sembuh`, `Pengobatan Lengkap`, `Gagal`, `Putus Berobat`, `Meninggal`, `Pindah Berobat`, `Ditutup` | Final outcome | status can still be corrected in the update form (unchanged F-006 behavior); restart not offered |
 
 ## 11. Error and Empty States
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  TBC_CLOSE_REASON_MAX_LENGTH,
   TBC_DOSIS_MAX_LENGTH,
   TBC_REGIMEN_MAX_LENGTH,
   TBC_REGIMEN_OPTIONS,
@@ -10,6 +11,7 @@ import {
   buildTbcMonths,
   buildTbcReminderMessage,
   buildTbcSaveParams,
+  isClosingTbcStatus,
   describeTbcEvaluation,
   formatFaseRegimen,
   mergeTbcRegimens,
@@ -23,6 +25,7 @@ import {
   tbcFaseForProgress,
   tbcPhaseForMonth,
   tbcScheduleDate,
+  validateTbcClose,
   validateTbcRestart,
 } from '@/lib/tbc-card';
 
@@ -136,6 +139,7 @@ describe('F-027 regimen normalization', () => {
       '4FDC',
       '2FDC',
       'RHZE',
+      'RHZ',
       'RH',
       'RHZE + Streptomisin',
     ]);
@@ -224,6 +228,55 @@ describe('F-027 buildTbcSaveParams', () => {
     ];
     expect(monthsWithRecordedDataBeyond(months, 6)).toEqual([7, 9]);
     expect(monthsWithRecordedDataBeyond(months, 9)).toEqual([]);
+  });
+});
+
+describe('F-027 closing a card (client feedback 14 Dec 2026)', () => {
+  const base = {
+    programId: 'program-1',
+    durasi: 6,
+    bulanKe: 3,
+    status: 'Pindah Berobat' as const,
+    hasilDahakAkhir: 'Belum Periksa',
+    catatan: '',
+    months: [],
+  };
+
+  it('offers RHZ as a suggested regimen', () => {
+    expect(TBC_REGIMEN_OPTIONS).toContain('RHZ');
+    expect(resolveTbcRegimen(' rhz ', mergeTbcRegimens(TBC_REGIMEN_OPTIONS, []))).toBe('RHZ');
+  });
+
+  it('marks only the transfer and other-reason statuses as closing', () => {
+    expect(isClosingTbcStatus('Pindah Berobat')).toBe(true);
+    expect(isClosingTbcStatus('Ditutup')).toBe(true);
+    expect(isClosingTbcStatus('Putus Berobat')).toBe(false);
+    expect(isClosingTbcStatus('Dalam Pengobatan')).toBe(false);
+  });
+
+  it('sends the normalized note with a closing status', () => {
+    const params = buildTbcSaveParams({ ...base, alasanTutup: '  Lanjut di   Puskesmas Cikidang ' });
+    expect(params.p_status_tbc).toBe('Pindah Berobat');
+    expect(params.p_alasan_tutup).toBe('Lanjut di Puskesmas Cikidang');
+  });
+
+  it('sends no note when the card is not closed, so reopening clears it', () => {
+    const params = buildTbcSaveParams({ ...base, status: 'Dalam Pengobatan', alasanTutup: 'Lanjut di Puskesmas' });
+    expect(params.p_alasan_tutup).toBeNull();
+    expect(buildTbcSaveParams({ ...base, alasanTutup: '   ' }).p_alasan_tutup).toBeNull();
+  });
+
+  it('requires a reason for Ditutup but not for Pindah Berobat', () => {
+    expect(validateTbcClose('Ditutup', '  ')).toBe('Alasan penutupan kartu wajib diisi.');
+    expect(validateTbcClose('Ditutup', 'Pasien menolak melanjutkan')).toBeNull();
+    expect(validateTbcClose('Pindah Berobat', '')).toBeNull();
+    expect(validateTbcClose('Dalam Pengobatan', null)).toBeNull();
+  });
+
+  it('caps the note length', () => {
+    expect(validateTbcClose('Pindah Berobat', 'a'.repeat(TBC_CLOSE_REASON_MAX_LENGTH + 1))).toBe(
+      `Keterangan penutupan kartu maksimal ${TBC_CLOSE_REASON_MAX_LENGTH} karakter.`
+    );
   });
 });
 
