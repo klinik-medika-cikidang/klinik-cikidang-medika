@@ -151,7 +151,9 @@ export type TbcStatus =
   | 'Pengobatan Lengkap'
   | 'Gagal'
   | 'Putus Berobat'
-  | 'Meninggal';
+  | 'Meninggal'
+  | 'Pindah Berobat'
+  | 'Ditutup';
 
 export type TbcProgram = {
   id: string;
@@ -169,6 +171,8 @@ export type TbcProgram = {
   durasi_bulan?: number;
   program_sebelumnya_id?: string | null;
   alasan_mulai_ulang?: string | null;
+  // Note kept when the card is closed as 'Pindah Berobat' or 'Ditutup'.
+  alasan_tutup?: string | null;
   months?: TbcProgramMonth[];
   pasien?: Patient;
   created_at: string;

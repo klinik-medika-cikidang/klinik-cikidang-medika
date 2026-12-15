@@ -3,6 +3,8 @@
 // 20261206_f027_tbc_flexible_card.sql applies the same defaults and limits.
 
 import {
+  TBC_CLOSE_REASON_MAX_LENGTH,
+  TBC_CLOSING_STATUSES,
   TBC_DEFAULT_DURATION,
   TBC_DEFAULT_EVALUATION_MONTHS,
   TBC_DOSIS_MAX_LENGTH,
@@ -202,6 +204,21 @@ export interface TbcSaveInput {
   hasilDahakAkhir: string;
   catatan: string;
   months: readonly TbcProgramMonth[];
+  alasanTutup?: string;
+}
+
+export function isClosingTbcStatus(status: TbcStatus): boolean {
+  return (TBC_CLOSING_STATUSES as readonly TbcStatus[]).includes(status);
+}
+
+/** Same rule and message as tbc_save_card for the closing note. */
+export function validateTbcClose(status: TbcStatus, alasan: string | null | undefined): string | null {
+  const text = (alasan ?? '').replace(/\s+/g, ' ').trim();
+  if (status === 'Ditutup' && !text) return 'Alasan penutupan kartu wajib diisi.';
+  if (text.length > TBC_CLOSE_REASON_MAX_LENGTH) {
+    return `Keterangan penutupan kartu maksimal ${TBC_CLOSE_REASON_MAX_LENGTH} karakter.`;
+  }
+  return null;
 }
 
 /** Parameters of the tbc_save_card RPC. */
@@ -216,6 +233,10 @@ export function buildTbcSaveParams(input: TbcSaveInput) {
     p_status_tbc: input.status,
     p_hasil_dahak_akhir: input.hasilDahakAkhir,
     p_catatan: input.catatan.trim() || null,
+    // The note is sent only with a closing status, so reopening a card clears it.
+    p_alasan_tutup: isClosingTbcStatus(input.status)
+      ? normalizeTbcText(input.alasanTutup, TBC_CLOSE_REASON_MAX_LENGTH) || null
+      : null,
     p_months: buildTbcMonths(durasi, input.months).map((m) => ({
       bulan_ke: m.bulan_ke,
       regimen: normalizeTbcRegimen(m.regimen) || TBC_PHASE_DEFAULT_REGIMEN[m.fase],
