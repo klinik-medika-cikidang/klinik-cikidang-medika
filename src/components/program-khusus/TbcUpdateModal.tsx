@@ -5,6 +5,7 @@ import { WarningCircle } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import type { TbcEvaluationType, TbcProgram, TbcProgramMonth, TbcStatus } from '@/types/database';
 import {
+  TBC_CLOSE_REASON_MAX_LENGTH,
   TBC_DAHAK_RESULT_OPTIONS,
   TBC_DOSIS_MAX_LENGTH,
   TBC_DURATION_OPTIONS,
@@ -19,6 +20,7 @@ import { getErrorMessage } from '@/lib/utils';
 import {
   buildTbcMonths,
   buildTbcSaveParams,
+  isClosingTbcStatus,
   mergeTbcRegimens,
   monthsWithRecordedDataBeyond,
   normalizeTbcDuration,
@@ -26,6 +28,7 @@ import {
   resolveTbcRegimen,
   tbcDuration,
   tbcPhaseForMonth,
+  validateTbcClose,
 } from '@/lib/tbc-card';
 
 interface TbcUpdateModalProps {
@@ -43,6 +46,7 @@ export function TbcUpdateModal({ isOpen, onClose, program, onSaved }: TbcUpdateM
   const [statusTbc, setStatusTbc] = useState<TbcStatus>(program.status_tbc);
   const [dahakResult, setDahakResult] = useState(program.hasil_dahak_akhir || 'Belum Periksa');
   const [notes, setNotes] = useState(program.catatan || '');
+  const [alasanTutup, setAlasanTutup] = useState(program.alasan_tutup || '');
   const [months, setMonths] = useState<TbcProgramMonth[]>(() =>
     buildTbcMonths(tbcDuration(program), program.months)
   );
@@ -59,6 +63,7 @@ export function TbcUpdateModal({ isOpen, onClose, program, onSaved }: TbcUpdateM
     setStatusTbc(program.status_tbc);
     setDahakResult(program.hasil_dahak_akhir || 'Belum Periksa');
     setNotes(program.catatan || '');
+    setAlasanTutup(program.alasan_tutup || '');
     setMonths(buildTbcMonths(d, program.months));
     setEditMonth(Math.min(program.bulan_ke || 1, d));
     setErrorMsg(null);
@@ -84,6 +89,11 @@ export function TbcUpdateModal({ isOpen, onClose, program, onSaved }: TbcUpdateM
   };
 
   const handleSave = async () => {
+    const closeError = validateTbcClose(statusTbc, alasanTutup);
+    if (closeError) {
+      setErrorMsg(closeError);
+      return;
+    }
     setIsSaving(true);
     setErrorMsg(null);
     try {
@@ -95,6 +105,7 @@ export function TbcUpdateModal({ isOpen, onClose, program, onSaved }: TbcUpdateM
         hasilDahakAkhir: dahakResult,
         catatan: notes,
         months,
+        alasanTutup,
       });
       const supabase = createClient();
       const { error } = await supabase.rpc('tbc_save_card', params);
@@ -168,6 +179,38 @@ export function TbcUpdateModal({ isOpen, onClose, program, onSaved }: TbcUpdateM
           onValueChange={(v) => setStatusTbc(v as TbcStatus)}
           options={TBC_STATUS_OPTIONS.map((s) => ({ value: s.value, label: s.label, subtitle: s.description }))}
         />
+
+        {isClosingTbcStatus(statusTbc) && (
+          <div>
+            <label htmlFor={`tbc-alasan-tutup-${program.id}`} className="block font-bold text-slate-800 mb-1.5">
+              {statusTbc === 'Ditutup' ? 'Alasan Penutupan Kartu' : 'Tempat Berobat Lanjutan'}
+              {statusTbc === 'Ditutup' && <span className="text-rose-700"> *</span>}
+            </label>
+            <textarea
+              id={`tbc-alasan-tutup-${program.id}`}
+              value={alasanTutup}
+              maxLength={TBC_CLOSE_REASON_MAX_LENGTH}
+              onChange={(e) => {
+                setAlasanTutup(e.target.value);
+                setErrorMsg(null);
+              }}
+              required={statusTbc === 'Ditutup'}
+              aria-describedby={`tbc-alasan-tutup-help-${program.id}`}
+              placeholder={
+                statusTbc === 'Ditutup'
+                  ? 'Contoh: Pasien menolak melanjutkan pengobatan di klinik'
+                  : 'Contoh: Lanjut berobat di Puskesmas Cikidang'
+              }
+              rows={2}
+              className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:ring-4 focus:ring-teal-500/10 focus:border-teal-600 focus:outline-none text-xs text-slate-900 placeholder:text-slate-400 transition"
+            />
+            <p id={`tbc-alasan-tutup-help-${program.id}`} className="mt-1 text-[11px] text-slate-500">
+              {statusTbc === 'Ditutup'
+                ? 'Wajib diisi. Kartu keluar dari daftar Pasien Aktif dan tetap tersimpan di Semua Riwayat.'
+                : 'Boleh dikosongkan. Kartu keluar dari daftar Pasien Aktif dan tetap tersimpan di Semua Riwayat.'}
+            </p>
+          </div>
+        )}
 
         <Select
           id={`tbc-dahak-${program.id}`}

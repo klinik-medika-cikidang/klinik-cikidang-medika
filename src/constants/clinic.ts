@@ -281,7 +281,12 @@ export const TBC_FINISHED_STATUSES = [
   'Gagal',
   'Putus Berobat',
   'Meninggal',
+  'Pindah Berobat',
+  'Ditutup',
 ] as const satisfies readonly TbcStatus[];
+
+// Final statuses that close the card with a note: where treatment continues, or why it stopped.
+export const TBC_CLOSING_STATUSES = ['Pindah Berobat', 'Ditutup'] as const satisfies readonly TbcStatus[];
 
 export const TBC_STATUS_OPTIONS: ReadonlyArray<{ value: TbcStatus; label: string; description: string }> = [
   { value: 'Dalam Pengobatan', label: 'Dalam Pengobatan', description: 'Pasien aktif berobat dan mengambil OAT rutin' },
@@ -291,6 +296,8 @@ export const TBC_STATUS_OPTIONS: ReadonlyArray<{ value: TbcStatus; label: string
   { value: 'Gagal', label: 'Gagal', description: 'Hasil evaluasi tetap atau kembali positif selama pengobatan' },
   { value: 'Putus Berobat', label: 'Putus Berobat (Drop-out)', description: 'Berhenti minum OAT 2 bulan berturut-turut atau lebih' },
   { value: 'Meninggal', label: 'Meninggal', description: 'Pasien meninggal dunia selama masa pengobatan' },
+  { value: 'Pindah Berobat', label: 'Pindah Berobat (Faskes Lain)', description: 'Pasien melanjutkan pengobatan di Puskesmas atau fasilitas kesehatan lain' },
+  { value: 'Ditutup', label: 'Kartu Ditutup (Alasan Lain)', description: 'Kartu ditutup karena alasan lain, alasan wajib ditulis' },
 ];
 
 // F-027 (CR-07): the doctor picks the treatment length per patient.
@@ -300,7 +307,7 @@ export const TBC_DEFAULT_DURATION = 6;
 export const TBC_INTENSIVE_MONTHS = 2;
 
 // Suggested regimens; the doctor can type another one. Dose is always typed by the doctor.
-export const TBC_REGIMEN_OPTIONS = ['4FDC', '2FDC', 'RHZE', 'RH'] as const;
+export const TBC_REGIMEN_OPTIONS = ['4FDC', '2FDC', 'RHZE', 'RHZ', 'RH'] as const;
 export const TBC_PHASE_DEFAULT_REGIMEN = { Intensif: '4FDC', Lanjutan: '2FDC' } as const;
 
 export const TBC_EVALUATION_TYPES: readonly TbcEvaluationType[] = ['Dahak BTA', 'Rontgen', 'Lab', 'Pemeriksaan Fisik'];
@@ -312,6 +319,7 @@ export const TBC_REGIMEN_MAX_LENGTH = 60;
 export const TBC_DOSIS_MAX_LENGTH = 120;
 export const TBC_HASIL_EVALUASI_MAX_LENGTH = 200;
 export const TBC_RESTART_REASON_MAX_LENGTH = 500;
+export const TBC_CLOSE_REASON_MAX_LENGTH = 500;
 
 export const TBC_DAHAK_RESULT_OPTIONS = [
   'Belum Periksa',
